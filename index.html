@@ -1135,6 +1135,7 @@ button.sb .sb-s{font-size:.8em;opacity:.85}
         <span id="admBcState" style="font-size:11px;font-weight:700"></span>
         <input id="admBcQ" type="text" placeholder="🔍 연결할 품목 검색 (품명·코드)" oninput="admBcRender()"
           style="flex:1;min-width:170px;padding:7px 10px;font-size:13px;border:1px solid var(--bdr);border-radius:6px;outline:none;font-family:'Noto Sans KR',sans-serif" />
+        <button id="admBcDupBtn" onclick="openBcDupMod(null)" style="padding:7px 11px;background:#FEF2F2;border:1px solid #FECACA;color:#B91C1C;border-radius:6px;font-size:11px;font-weight:700;font-family:'Noto Sans KR',sans-serif;cursor:pointer;white-space:nowrap">⚠ 중복 확인</button>
         <button onclick="admBcShowList()" style="padding:7px 11px;background:var(--sur2);border:1px solid var(--bdr);border-radius:6px;font-size:11px;font-weight:700;font-family:'Noto Sans KR',sans-serif;cursor:pointer;white-space:nowrap">📋 등록 목록</button>
       </div>
       <div id="admBcList" style="flex:1;min-height:0;overflow:auto;padding:8px 12px 14px"></div>
@@ -3753,6 +3754,7 @@ function saveAllAdmin(){
 function rebuildMaps(){
   Object.keys(bcMap).forEach(function(k){delete bcMap[k];});
   G.forEach(function(g){g.variants.forEach(function(v){if(v.bc)bcMap[v.bc]={code:v.code,ename:v.ename,qty:v.qty,bc:v.bc,gName:g.name,alias:g.alias,sub:g.sub,cat:g.cat};});});
+  if(typeof applyUserBc === 'function') applyUserBc();
   Object.keys(cats).forEach(function(k){delete cats[k];});
   G.forEach(function(g){if(!cats[g.cat])cats[g.cat]={};if(!cats[g.cat][g.sub])cats[g.cat][g.sub]=[];cats[g.cat][g.sub].push(g);});
 }
@@ -4613,10 +4615,50 @@ function bcInfoFromCode(code){
   }
   return null;
 }
-// 등록된 바코드를 bcMap에 합친다 → 기존 조회 경로(발주 파싱·스캔)가 그대로 인식
-function applyUserBc(){
+// ── 바코드 소유 관계 ──
+// 기본 바코드(품목 데이터의 bc) 위에 관리자·현장 등록(USER_BC)을 덮어 "실제 주인"을 정한다.
+//  · USER_BC[bc].code = 품목코드 → 그 바코드는 그 품목 것 (기본 데이터에서 다른 품목이 갖고 있어도 이쪽이 이김)
+//  · USER_BC[bc].code = '-'     → 그 바코드는 아무 품목에도 안 씀 (잘못 들어간 바코드 떼어내기)
+// 같은 바코드를 두 품목 이상이 가지면 "중복"으로 본다.
+function bcBaseOwners(){
+  var m = {};
+  G.forEach(function(g){ g.variants.forEach(function(v){
+    if(!v.bc) return;
+    (m[v.bc] = m[v.bc] || []);
+    if(m[v.bc].indexOf(v.code) < 0) m[v.bc].push(v.code);
+  }); });
+  return m;
+}
+function bcOwners(){
+  var base = bcBaseOwners(), out = {};
+  Object.keys(base).forEach(function(bc){ out[bc] = base[bc].slice(); });
   Object.keys(USER_BC).forEach(function(bc){
-    var info = bcInfoFromCode(USER_BC[bc].code);
+    var c = USER_BC[bc].code;
+    out[bc] = (c && c !== '-') ? [c] : [];
+  });
+  return out;
+}
+// 같은 바코드가 여러 품목에 붙은 것 [{bc, codes:[...]}]
+function bcDuplicates(){
+  var o = bcOwners(), out = [];
+  Object.keys(o).forEach(function(bc){ if(o[bc].length > 1) out.push({bc:bc, codes:o[bc]}); });
+  return out.sort(function(a,b){ return a.codes[0] < b.codes[0] ? -1 : 1; });
+}
+function bcEntryForCode(code){
+  for(var i=0;i<G.length;i++){ var g=G[i];
+    for(var j=0;j<g.variants.length;j++){ var v=g.variants[j];
+      if(v.code === code) return {code:v.code,ename:v.ename,qty:v.qty,bc:v.bc,gName:g.name,alias:g.alias,sub:g.sub,cat:g.cat,ct:v.ct};
+    }
+  }
+  return null;
+}
+// 등록된 바코드를 반영해 bcMap(바코드→품목)을 다시 만든다 → 발주 파싱·스캔이 그대로 인식
+function applyUserBc(){
+  var o = bcOwners();
+  Object.keys(bcMap).forEach(function(k){ delete bcMap[k]; });
+  Object.keys(o).forEach(function(bc){
+    if(!o[bc].length) return;
+    var info = bcEntryForCode(o[bc][0]);
     if(info) bcMap[bc] = info;
   });
 }
@@ -4631,7 +4673,7 @@ function loadUserBcCloud(){
       if(obj && typeof obj === 'object' && !Array.isArray(obj)){
         Object.keys(obj).forEach(function(bc){
           var code = (obj[bc] && obj[bc].code) ? obj[bc].code : obj[bc];
-          if(!USER_BC[bc] && code) USER_BC[bc] = { code: code, at: (obj[bc] && obj[bc].at) || '' };
+          if(code) USER_BC[bc] = { code: code, at: (obj[bc] && obj[bc].at) || '' };   // 시트가 기준
         });
         saveUserBcLocal();
         applyUserBc();
@@ -4652,8 +4694,8 @@ function addUserBc(bc, code){
 }
 function removeUserBc(bc){
   delete USER_BC[bc];
-  delete bcMap[bc];
   saveUserBcLocal();
+  applyUserBc();
   if(typeof fetch !== 'function') return;
   fetch(SHEET_CSV, {
     method:'POST', redirect:'follow',
@@ -6903,33 +6945,42 @@ function parsePreview(reparse){
   var __bcBy = bcByCode();
   colMeta.forEach(function(m){ m.bc = (m.code && m.code !== '?') ? (__bcBy[m.code] || '') : ''; });
   var bcAny = colMeta.some(function(m){ return !!m.bc; });
+  // 이 발주에 나온 바코드 중 여러 품목에 붙어 있는 것 (중복)
+  window.__pvBcDup = {};
+  bcDuplicates().forEach(function(d){ window.__pvBcDup[d.bc] = d.codes; });
+  var bcDupRows = colMeta.filter(function(m){ return m.bc && window.__pvBcDup[m.bc]; });
+  if(bcDupRows.length && window.__pvBcOpen === false) window.__pvBcOpen = true;   // 중복이 있으면 열을 펼쳐 보여준다
   var bcOpen = (window.__pvBcOpen === true || window.__pvBcOpen === false) ? window.__pvBcOpen : bcAny;
   // 바코드 열을 펼치면 오른쪽 칸 기본 폭도 그만큼 넓힌다(직접 조절한 폭이 있으면 그대로)
   var __savedRW = null; try{ __savedRW = localStorage.getItem('jsParseRightW'); }catch(e){}
   if(!__savedRW && window.innerWidth >= 930){
     var __split = document.querySelector('.parse-split');
-    var __want = bcOpen ? 720 : 600;
+    var __want = bcOpen ? 740 : 600;
     if(__split) __want = Math.max(600, Math.min(__want, __split.clientWidth - 330));
     document.documentElement.style.setProperty('--parseRightW', __want + 'px');
   }
-  var gridCols = '38px 16% ' + (bcOpen ? '118px' : '24px') + ' 1fr 12% 96px';   // 마지막(박스)은 '7 ×20개'가 한 줄에 들어가도록 고정폭
+  var gridCols = '38px 16% 1fr 12% 96px ' + (bcOpen ? '136px' : '24px');   // 마지막(박스)은 '7 ×20개'가 한 줄에 들어가도록 고정폭
 
   // CSS Grid (행 높이 자동 정렬)
+  if(bcDupRows.length){
+    h += '<div onclick="openBcDupMod(\''+bcDupRows[0].bc+'\')" style="margin:0 0 6px;padding:7px 10px;border-radius:7px;background:#FEF2F2;border:1px solid #FECACA;color:#B91C1C;font-size:12px;cursor:pointer">'
+      + '⚠ <b>중복 바코드 '+bcDupRows.length+'줄</b> — 같은 바코드가 다른 품목에도 붙어 있습니다. 눌러서 맞는 품목을 고르세요.</div>';
+  }
   h += '<div id="pvGrid" style="display:grid;grid-template-columns:'+gridCols+';border:1px solid var(--bdr);border-radius:8px;font-size:12px">';
   // 헤더 (스크롤해도 상단 고정)
   var hdSt = 'position:sticky;top:0;z-index:5;background:var(--ink);color:#fff;font-size:10px;font-weight:700;padding:7px 4px;text-align:center;cursor:pointer;user-select:none';
   h += '<div style="'+hdSt+';white-space:nowrap;border-radius:7px 0 0 0;cursor:default">No.</div>';
   h += '<div onclick="copyColumn(\'code\')" style="'+hdSt+';white-space:nowrap;border-left:1px solid rgba(255,255,255,.15)">코드 📋</div>';
-  if(bcOpen){
-    h += '<div style="'+hdSt+';white-space:nowrap;border-left:1px solid rgba(255,255,255,.15);display:flex;align-items:center;justify-content:center;gap:4px">'
-      +  '<span onclick="copyColumn(\'bc\')" title="바코드 열 복사">바코드 📋</span>'
-      +  '<span onclick="pvToggleBc(false)" title="바코드 열 접기" style="background:rgba(255,255,255,.18);border-radius:3px;padding:0 4px">◂</span></div>';
-  } else {
-    h += '<div onclick="pvToggleBc(true)" title="바코드 열 펼치기'+(bcAny?'':' (등록된 바코드 없음)')+'" style="'+hdSt+';padding:7px 0;border-left:1px solid rgba(255,255,255,.15)">▸</div>';
-  }
   h += '<div onclick="copyColumn(\'name\')" style="'+hdSt+';border-left:1px solid rgba(255,255,255,.15)">품명 📋</div>';
   h += '<div onclick="copyColumn(\'each\')" style="'+hdSt+';white-space:nowrap;border-left:1px solid rgba(255,255,255,.15)">개수 📋</div>';
-  h += '<div onclick="copyColumn(\'box\')" style="'+hdSt+';white-space:nowrap;border-left:1px solid rgba(255,255,255,.15);border-radius:0 7px 0 0">박스 📋</div>';
+  h += '<div onclick="copyColumn(\'box\')" style="'+hdSt+';white-space:nowrap;border-left:1px solid rgba(255,255,255,.15)">박스 📋</div>';
+  if(bcOpen){
+    h += '<div style="'+hdSt+';white-space:nowrap;border-left:1px solid rgba(255,255,255,.15);display:flex;align-items:center;justify-content:center;gap:4px;border-radius:0 7px 0 0">'
+      +  '<span onclick="copyColumn(\'bc\')" title="바코드 열 복사">바코드 📋</span>'
+      +  '<span onclick="pvToggleBc(false)" title="바코드 열 접기" style="background:rgba(255,255,255,.18);border-radius:3px;padding:0 4px">▸</span></div>';
+  } else {
+    h += '<div onclick="pvToggleBc(true)" title="바코드 열 펼치기'+(bcAny?'':' (등록된 바코드 없음)')+'" style="'+hdSt+';padding:7px 0;border-left:1px solid rgba(255,255,255,.15);border-radius:0 7px 0 0">◂</div>';
+  }
   // 데이터 행
   colMeta.forEach(function(m, ri){
     var it=m.it;
@@ -6942,12 +6993,6 @@ function parsePreview(reparse){
     h += '<div class="pvrow" data-pvrow="'+ri+'" style="padding:8px 2px;border-top:1px solid var(--bdr);background:'+bg+';color:var(--ink3);font-size:11px;font-weight:700;text-align:center;display:flex;align-items:center;justify-content:center;user-select:none">'+(ri+1)+'</div>';
     // 코드 셀 (행 식별용 data-pvrow)
     h += '<div class="pvrow" data-pvrow="'+ri+'" style="padding:8px 4px;border-top:1px solid var(--bdr);border-left:1px solid var(--bdr);background:'+bg+';color:'+codeCl+';font-family:monospace;font-size:12.5px;font-weight:700;letter-spacing:-.2px;text-align:center;white-space:nowrap;display:flex;align-items:center;justify-content:center;user-select:text;-webkit-user-select:text">'+m.code+'</div>';
-    // 바코드 셀
-    if(bcOpen){
-      h += '<div class="pvrow" data-pvrow="'+ri+'" style="padding:8px 3px;border-top:1px solid var(--bdr);border-left:1px solid var(--bdr);background:'+bg+';color:'+(m.bc?'var(--ink2)':'var(--ink3)')+';font-family:monospace;font-size:11.5px;letter-spacing:-.3px;text-align:center;white-space:nowrap;display:flex;align-items:center;justify-content:center;user-select:text;-webkit-user-select:text">'+(m.bc||'—')+'</div>';
-    } else {
-      h += '<div class="pvrow" data-pvrow="'+ri+'" onclick="pvToggleBc(true)" style="border-top:1px solid var(--bdr);border-left:1px solid var(--bdr);background:'+bg+';cursor:pointer"></div>';
-    }
     // 품명 셀 (버튼 포함)
     var pre = it.unconfirmed?'⚠ ':(it.codeMismatch?'⚠ ':'');
     var suf = '';
@@ -7003,6 +7048,34 @@ function parsePreview(reparse){
       +   'border:1.5px solid '+(isBox?'#2855A0':'var(--bdr)')+';border-radius:5px;outline:none;color:'+(isBox?'#2855A0':'#bbb')+';background:#fff">'
       + (isBox && m.bq > 1 ? '<span style="font-size:10px;color:#999;font-weight:600">×'+m.bq+'개</span>' : '')
       + '</div>';
+    // 바코드 셀 (맨 오른쪽) — 없으면 입력, 있으면 ✎로 수정, 중복이면 ⚠ 눌러 정리
+    if(bcOpen){
+      var bcCellSt = 'padding:5px 3px;border-top:1px solid var(--bdr);border-left:1px solid var(--bdr);background:'+bg+';display:flex;align-items:center;justify-content:center;gap:3px;white-space:nowrap';
+      var canBc = m.code && m.code !== '?' && !it.ambiguous;
+      var editing = canBc && window.__pvBcEdit === m.code;
+      if(canBc && (!m.bc || editing)){
+        h += '<div class="pvrow" data-pvrow="'+ri+'" style="'+bcCellSt+'">'
+          + '<input type="text" inputmode="numeric" maxlength="13" placeholder="바코드 입력" value="'+(editing?m.bc:'')+'" title="13자리 입력 후 Enter → 저장 (Esc 취소)" '
+          +   (editing ? 'data-bcedit="1" ' : '')
+          +   'oninput="this.value=this.value.replace(/\\D/g,\'\');this.style.borderColor=(this.value.length===13?\'#16A34A\':\'#FCA5A5\')" '
+          +   'onkeydown="if(event.key===\'Enter\'){event.preventDefault();pvSaveBc(\''+m.code+'\',this,\''+(m.bc||'')+'\');}else if(event.key===\'Escape\'){window.__pvBcEdit=null;parsePreview(false);}" '
+          +   'style="width:'+(editing?'108':'118')+'px;padding:3px 4px;font-family:monospace;font-size:11.5px;text-align:center;border:1.5px '+(editing?'solid #60A5FA':'dashed #FCA5A5')+';border-radius:5px;outline:none;background:#fff">'
+          + (editing ? '<span onclick="window.__pvBcEdit=null;parsePreview(false)" title="취소" style="cursor:pointer;color:var(--ink3);font-size:11px">✕</span>' : '')
+          + '</div>';
+      } else if(m.bc){
+        var isDup = !!(window.__pvBcDup && window.__pvBcDup[m.bc]);
+        h += '<div class="pvrow" data-pvrow="'+ri+'" style="'+bcCellSt+';'+(isDup?'background:#FEF2F2;':'')+'">'
+          + '<span style="font-family:monospace;font-size:11.5px;letter-spacing:-.3px;color:'+(isDup?'#DC2626':'var(--ink2)')+';user-select:text;-webkit-user-select:text">'+m.bc+'</span>'
+          + (isDup
+              ? '<span onclick="openBcDupMod(\''+m.bc+'\')" title="이 바코드가 여러 품목에 붙어 있습니다 — 눌러서 정리" style="cursor:pointer;background:#DC2626;color:#fff;border-radius:3px;padding:0 3px;font-size:9px;font-weight:700">⚠</span>'
+              : (canBc ? '<span onclick="window.__pvBcEdit=\''+m.code+'\';parsePreview(false)" title="바코드 수정" style="cursor:pointer;color:var(--ink3);font-size:11px">✎</span>' : ''))
+          + '</div>';
+      } else {
+        h += '<div class="pvrow" data-pvrow="'+ri+'" style="'+bcCellSt+';color:var(--ink3);font-size:11px">—</div>';
+      }
+    } else {
+      h += '<div class="pvrow" data-pvrow="'+ri+'" onclick="pvToggleBc(true)" title="바코드 열 펼치기" style="border-top:1px solid var(--bdr);border-left:1px solid var(--bdr);background:'+bg+';cursor:pointer"></div>';
+    }
   });
   h += '</div>'; // grid 끝
   h += '<div style="font-size:10px;color:var(--ink3);padding:6px 4px 2px;text-align:center;line-height:1.5">💡 열 제목의 📋을 누르면 그 열 전체가 복사됩니다 · 왼쪽 발주 원본을 고치면 바로 다시 매칭됩니다'
@@ -7010,6 +7083,7 @@ function parsePreview(reparse){
     + (failCnt ? ' · <button onclick="mailUnresolved()" style="background:none;border:none;color:#DC2626;font-size:10px;font-weight:700;cursor:pointer;text-decoration:underline;padding:0;font-family:Noto Sans KR,sans-serif">✉ 미매칭 '+failCnt+'건 메일로 알리기</button>' : '')
     + '</div>';
   box.innerHTML = h;
+  if(window.__pvBcEdit){ var __ei = box.querySelector('input[data-bcedit]'); if(__ei){ __ei.focus(); __ei.select(); } }
   // 헤더 고정이 컨테이너 맨 위에 붙도록 위쪽 여백 제거
   box.style.paddingTop = '0';
   // 왼쪽 발주 내용을 오른쪽 행과 같은 높이로 줄 맞춤
@@ -7226,6 +7300,124 @@ function backToTextarea(){
 }
 
 // 미리보기 열 전체를 클립보드로 복사 (엑셀 붙여넣기용)
+// 미리보기에서 바코드 없는 품목에 바로 바코드 등록 (관리자 바코드 등록과 같은 저장소)
+// 바코드 검증 (13자리 + 확인숫자). 통과하면 숫자열, 아니면 null
+function bcValidate(v){
+  v = String(v||'').replace(/\D/g,'');
+  if(v.length !== 13){ showToast('⚠ 바코드는 13자리입니다 (지금 '+v.length+'자리)'); return null; }
+  var sum = 0; for(var i=0;i<12;i++) sum += (+v[i]) * (i%2 ? 3 : 1);
+  if((10 - sum % 10) % 10 !== +v[12]){
+    if(!confirm('바코드 '+v+' 는 마지막 확인 숫자가 맞지 않습니다.\n잘못 입력했을 수 있어요. 그래도 저장할까요?')) return null;
+  }
+  return v;
+}
+// 품목(code)의 바코드를 newBc로 정한다. oldBc가 있으면 그 품목에서 떼어낸다.
+// 반환: true(저장) / false(중단)
+function bcSetForCode(code, newBc, oldBc){
+  var info = bcInfoFromCode(code);
+  if(!info){ showToast('⚠ 품목 코드를 찾지 못했습니다'); return false; }
+  var own = bcOwners();
+  var others = (own[newBc] || []).filter(function(c){ return c !== code; });
+  if(others.length){
+    var oi = bcInfoFromCode(others[0]);
+    if(!confirm('바코드 '+newBc+' 는 이미 "'+(oi?oi.gName:others[0])+'"('+others[0]+')에 붙어 있습니다.\n'
+      +'이 품목 "'+info.gName+'"으로 옮길까요? (저쪽 품목에서는 빠집니다)')) return false;
+  } else if(newBc !== oldBc){
+    if(!confirm(info.gName+' ('+code+')\n바코드 '+(oldBc?oldBc+' → ':'')+newBc+' 로 저장할까요?')) return false;
+  }
+  addUserBc(newBc, code);
+  // 예전 바코드를 이 품목에서 떼어낸다 (남은 품목이 하나면 그 품목 것으로, 없으면 미사용 처리)
+  if(oldBc && oldBc !== newBc){
+    var rest = (bcOwners()[oldBc] || []).filter(function(c){ return c !== code; });
+    if(rest.length <= 1) addUserBc(oldBc, rest.length ? rest[0] : '-');
+  }
+  return true;
+}
+// 미리보기에서 바코드 입력·수정 (관리자 바코드 등록과 같은 저장소)
+function pvSaveBc(code, inp, oldBc){
+  if(!inp || inp.__saving) return;
+  if(!String(inp.value||'').replace(/\D/g,'')) return;
+  var v = bcValidate(inp.value);
+  if(!v){ inp.focus(); return; }
+  if(v === oldBc){ window.__pvBcEdit = null; parsePreview(false); return; }
+  inp.__saving = true;
+  if(!bcSetForCode(code, v, oldBc||'')){ inp.__saving = false; inp.focus(); return; }
+  window.__pvBcEdit = null;
+  showToast('✓ 바코드 저장됨 — '+(bcInfoFromCode(code)||{}).gName);
+  parsePreview(false);
+}
+// ── 중복 바코드 정리 창 ──
+// 같은 바코드가 붙은 품목들을 보여주고, 맞는 품목을 고르거나 각 품목의 바코드를 새로 넣는다.
+function openBcDupMod(bc){
+  var mod = document.getElementById('bcDupMod');
+  if(!mod){
+    mod = document.createElement('div');
+    mod.id = 'bcDupMod';
+    mod.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:3000;display:flex;align-items:center;justify-content:center;padding:16px';
+    mod.addEventListener('click', function(e){ if(e.target === mod) closeBcDupMod(); });
+    document.body.appendChild(mod);
+  }
+  window.__bcDupCur = bc || null;
+  bcDupRender();
+  mod.style.display = 'flex';
+}
+function closeBcDupMod(){
+  var mod = document.getElementById('bcDupMod');
+  if(mod) mod.style.display = 'none';
+  admBcDupCount();
+  var pm = document.getElementById('parseMod');
+  if(pm && pm.classList.contains('open')) parsePreview(false);
+  if(typeof admBcDupList === 'function' && window.__admBcDupShown) admBcDupList();
+}
+function bcDupRender(){
+  var mod = document.getElementById('bcDupMod');
+  var dups = bcDuplicates();
+  var cur = window.__bcDupCur;
+  var list = cur ? dups.filter(function(d){ return d.bc === cur; }) : dups;
+  var bs = 'padding:4px 9px;border-radius:5px;font-size:11px;font-weight:700;cursor:pointer;font-family:Noto Sans KR,sans-serif;white-space:nowrap';
+  var h = '<div style="background:#fff;border-radius:12px;width:100%;max-width:560px;max-height:86vh;display:flex;flex-direction:column;overflow:hidden">'
+    + '<div style="padding:12px 16px;background:#B91C1C;color:#fff;display:flex;align-items:center;gap:8px">'
+    +   '<b style="font-size:14px;flex:1">⚠ 중복 바코드 정리'+(cur?'':' ('+dups.length+'건)')+'</b>'
+    +   '<span onclick="closeBcDupMod()" style="cursor:pointer;font-size:18px">✕</span></div>'
+    + '<div style="padding:8px 16px;font-size:11.5px;color:var(--ink2);background:#FEF2F2;border-bottom:1px solid #FECACA">'
+    +   '같은 바코드가 여러 품목에 붙어 있습니다. <b>이 품목이 맞음</b>을 누르면 그 품목만 남고 나머지에서는 빠집니다. '
+    +   '빠진 품목은 옆 칸에 맞는 바코드를 넣으세요.</div>'
+    + '<div style="overflow:auto;padding:8px 16px 14px">';
+  if(!list.length){
+    h += '<div style="padding:24px;text-align:center;color:#16A34A;font-size:13px;font-weight:700">✓ 중복 바코드가 없습니다</div>';
+    if(cur && dups.length) h += '<div style="text-align:center"><button onclick="window.__bcDupCur=null;bcDupRender()" style="'+bs+';background:var(--sur2);border:1px solid var(--bdr)">남은 중복 '+dups.length+'건 보기</button></div>';
+  }
+  list.forEach(function(d){
+    h += '<div style="border:1px solid #FECACA;border-radius:8px;margin:8px 0;overflow:hidden">'
+      + '<div style="padding:6px 10px;background:#FEF2F2;font-family:monospace;font-weight:700;color:#B91C1C;font-size:13px">'+d.bc+'</div>';
+    d.codes.forEach(function(c){
+      var e = bcEntryForCode(c) || {gName:'?', ename:''};
+      h += '<div style="padding:7px 10px;border-top:1px solid var(--bdr);display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
+        + '<div style="flex:1;min-width:180px"><div style="font-size:12.5px;font-weight:700">'+e.gName+' <span style="font-size:10px;color:var(--ink3)">'+(e.ct||'')+'</span></div>'
+        +   '<div style="font-size:10.5px;color:var(--ink3)">'+c+' · '+e.ename+'</div></div>'
+        + '<button onclick="bcDupClaim(\''+d.bc+'\',\''+c+'\')" style="'+bs+';background:#16A34A;color:#fff;border:none">이 품목이 맞음</button>'
+        + '<input type="text" inputmode="numeric" maxlength="13" placeholder="다른 바코드" onkeydown="if(event.key===\'Enter\')bcDupNew(\''+d.bc+'\',\''+c+'\',this)" '
+        +   'style="width:112px;padding:4px 6px;font-family:monospace;font-size:11.5px;border:1px solid var(--bdr);border-radius:5px;outline:none">'
+        + '<button onclick="bcDupNew(\''+d.bc+'\',\''+c+'\',this.previousElementSibling)" style="'+bs+';background:var(--sur2);border:1px solid var(--bdr);color:var(--ink2)">바꾸기</button>'
+        + '</div>';
+    });
+    h += '</div>';
+  });
+  h += '</div></div>';
+  mod.innerHTML = h;
+}
+function bcDupClaim(bc, code){
+  var e = bcEntryForCode(code);
+  if(!confirm('바코드 '+bc+' 를 "'+(e?e.gName:code)+'"('+code+') 것으로 정할까요?\n다른 품목에서는 빠집니다.')) return;
+  addUserBc(bc, code);
+  showToast('✓ '+bc+' → '+(e?e.gName:code));
+  bcDupRender();
+}
+function bcDupNew(oldBc, code, inp){
+  var v = bcValidate(inp && inp.value);
+  if(!v) return;
+  if(bcSetForCode(code, v, oldBc)){ showToast('✓ 바코드 변경됨'); bcDupRender(); }
+}
 // 미리보기 바코드 열 펼침/접힘 (이번 화면에서만 기억)
 function pvToggleBc(open){
   window.__pvBcOpen = !!open;
@@ -9144,7 +9336,7 @@ function admShowTab(t){
   stock.style.display = (t==='stock') ? 'flex' : 'none';
   bc.style.display    = (t==='bc')    ? 'flex' : 'none';
   if(dt) dt.style.display = (t==='data') ? 'flex' : 'none';
-  if(t==='bc'){ admBcCheck(); admBcRender(); }
+  if(t==='bc'){ admBcCheck(); admBcRender(); admBcDupCount(); }
 }
 // 입력한 바코드 상태 안내 (이미 등록됨 / 사용 가능 / 자릿수 부족)
 function admBcCheck(){
@@ -9162,6 +9354,16 @@ function admBcCheck(){
     el.textContent = '사용 가능';
     el.style.color = '#16A34A';
   }
+}
+// 중복 바코드 개수를 버튼에 표시
+function admBcDupCount(){
+  var b = document.getElementById('admBcDupBtn');
+  if(!b) return;
+  var n = bcDuplicates().length;
+  b.textContent = n ? '⚠ 중복 '+n+'건' : '✓ 중복 없음';
+  b.style.background = n ? '#FEF2F2' : '#F0FDF4';
+  b.style.color = n ? '#B91C1C' : '#15803D';
+  b.style.borderColor = n ? '#FECACA' : '#BBF7D0';
 }
 // 품목 검색 결과 (바코드 없는 품목을 위에 보여준다)
 function admBcRender(){
@@ -9230,7 +9432,7 @@ function admBcShowList(){
       + '<div style="flex:1;min-width:0">'
         + '<div style="font-size:12px;font-family:monospace;font-weight:700;color:var(--A2)">'+bc+'</div>'
         + '<div style="font-size:11px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'
-          + (info ? info.gName+' · '+USER_BC[bc].code : '⚠ 없는 코드 '+USER_BC[bc].code) + '</div>'
+          + (USER_BC[bc].code === '-' ? '어느 품목에도 쓰지 않음 (중복 정리로 떼어냄)' : info ? info.gName+' · '+USER_BC[bc].code : '⚠ 없는 코드 '+USER_BC[bc].code) + '</div>'
       + '</div>'
       + '<button onclick="admBcRemove(\''+bc+'\')" style="padding:5px 10px;background:none;border:1px solid var(--bdr);border-radius:5px;font-size:11px;color:#DC2626;font-weight:700;font-family:\'Noto Sans KR\',sans-serif;cursor:pointer">삭제</button>'
       + '</div>';
@@ -10905,8 +11107,10 @@ function withXLSX(cb){
 }
 // 코드 → 바코드 역인덱스
 function bcByCode(){
-  var m = {};
-  Object.keys(bcMap).forEach(function(b){ if(!m[bcMap[b].code]) m[bcMap[b].code] = b; });
+  // 품목코드 → 바코드 (현장·관리자 등록이 기본 데이터보다 우선)
+  var o = bcOwners(), m = {};
+  Object.keys(USER_BC).forEach(function(b){ var c = USER_BC[b].code; if(c && c !== '-') m[c] = b; });
+  Object.keys(o).forEach(function(b){ o[b].forEach(function(c){ if(!m[c]) m[c] = b; }); });
   return m;
 }
 var DATA_XLS_HEAD = ['대분류','중분류','품목군','ERP코드','정식품명','색온도','바코드','박스수량','관리자등록'];
