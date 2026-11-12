@@ -3738,6 +3738,9 @@ function poQtyAroundBarcode(line, bc, name){
   // B) 바코드 뒤 끝에 "숫자+단위" → 단위가 붙었으면 수량이다
   m = after.match(/(\d+)\s*(박스|박|개|[bB][oO][xX]|[eE][aA])\s*$/);
   if(m && ok(m[1])) return {qty:parseInt(m[1]), found:true, unit:/박스|박|[bB][oO][xX]/.test(m[2])?'박스':''};
+  // B-2) 입수 표기 "1*20" 바로 뒤 숫자 → 수량 ("…매장램프 20W … 1*20 20"처럼 품명 숫자와 같아도 수량)
+  m = after.match(/\d+\s*[*xX×]\s*\d+\s+(\d{1,3}(?:,\d{3})*|\d+)\s*(박스|박|개|[bB][oO][xX]|[eE][aA])?\s*$/);
+  if(m){ var bq = parseInt(String(m[1]).replace(/,/g,'')); if(ok(bq)) return {qty:bq, found:true, unit:(m[2]&&/박스|박|[bB][oO][xX]/.test(m[2]))?'박스':''}; }
   // C) 바코드 뒤 끝 숫자 (단위 없음) → 품명에 든 숫자가 아니어야 한다
   m = after.replace(/(개|박스|ea|EA)/g,' ').match(/(\d+)\s*$/);
   if(m && ok(m[1]) && !inName(m[1])) return {qty:parseInt(m[1]), found:true, unit:''};
@@ -3837,6 +3840,8 @@ function poVariantBase(ename){
 // → " 소모갈 E26 " / " 대모갈 E39 " 로 바꿔서 매칭·소켓 선택이 같은 기준으로 보게 한다.
 function poCanonBase(str){
   var t = String(str || '');
+  // 램프류의 (소)/(대) = 소모갈/대모갈 (장갑 사이즈 등은 제외)
+  if(!/장갑/.test(t)) t = t.replace(/\(\s*소\s*\)/g, ' 소모갈 ').replace(/\(\s*대\s*\)/g, ' 대모갈 ');
   t = t.replace(/\(\s*((?:E\s*-?\s*)?(?:26|39)\s*(?:B(?:ASE)?|베이스)?)\s*\)/gi, ' $1 ');   // 괄호 벗기기 "(39B)"
   t = t.replace(/(^|[^0-9A-Za-z*xX×])(?:E\s*-?\s*)?(26|39)\s*(?:BASE|B|베이스)(?![A-Za-z0-9])/gi, function(m, pre, n){ return pre + '\u0004' + n + '\u0004'; });
   t = t.replace(/(^|[^A-Za-z0-9])E\s*-?\s*(26|39)(?![0-9])/gi, function(m, pre, n){ return pre + '\u0004' + n + '\u0004'; });
@@ -3957,9 +3962,6 @@ var PO_SYNONYMS = [
   // 치환이 아니라 병기: 품명 자체에 "화이트/블랙"이 들어간 제품(노렐 화이트 실링팬 등)도
   // 계속 매칭되도록 두 표기를 모두 남긴다. (투광등 백색/흑색 판정은 그대로 동작)
   ['블랙바디','블랙 흑색'],['블랙','블랙 흑색'],['화이트바디','화이트 백색'],['화이트','화이트 백색'],
-  // 흑색 = 블랙·검정·검은색 / 백색 = 화이트·흰색·하얀색 (본체색이 백색·흑색으로 나뉜 품목 전부)
-  ['검정색','검정 흑색'],['검정','검정 흑색'],['검은색','검은색 흑색'],['검은','검은 흑색'],
-  ['흰색','흰색 백색'],['하얀색','하얀색 백색'],['하얀','하얀 백색'],
   // 흑색 = 블랙·검정·검은색 / 백색 = 화이트·흰색·하얀색 (본체색이 백색·흑색으로 나뉜 품목 전부)
   ['검정색','검정 흑색'],['검정','검정 흑색'],['검은색','검은색 흑색'],['검은','검은 흑색'],
   ['흰색','흰색 백색'],['하얀색','하얀색 백색'],['하얀','하얀 백색'],
@@ -4195,6 +4197,7 @@ function kwEntryKey(entry){
 // 조합 표시용 ("엣지평판 + 1200*300")
 function kwEntryLabel(entry){
   if(!Array.isArray(entry) && String(entry).charAt(0) === '=') return '📌 선택 기억: ' + String(entry).slice(1);
+  if(!Array.isArray(entry) && String(entry).charAt(0) === '^') return '★ 1순위 (후보: ' + String(entry).slice(1).split('~').join(' / ') + ')';
   return kwEntryWords(entry).join(' + ');
 }
 // ── 품목 선택 기억 ──
@@ -4208,6 +4211,54 @@ function ambigKey(line){
        .replace(/(^|\s)\d{1,4}\s*$/, ' ');
   var k = poNorm(t).replace(/[,+=]/g, '');
   return k ? '=' + k : '';
+}
+// ── 후보 1순위 ──
+// 같은 후보들(예: FL 20 SS D / FL 20W EX-D)이 겹칠 때 주로 쓰는 쪽을 1순위로 정해 둔다.
+// 키워드 시트에 "^후보A~후보B" 형태로 1순위 품목 아래 저장 → 모든 기기 공통.
+function ambigSetKey(names){
+  var u = {}; names.forEach(function(n){ u[poNorm(n).replace(/[,+=~^]/g,'')] = 1; });
+  return '^' + Object.keys(u).sort().join('~');
+}
+function ambigPriorityFor(names){
+  if(!names || names.length < 2) return null;
+  var cur = {}; names.forEach(function(n){ cur[poNorm(n).replace(/[,+=~^]/g,'')] = n; });
+  var best = null, bestSize = 0;
+  Object.keys(USER_KW).forEach(function(gname){
+    (USER_KW[gname] || []).forEach(function(e){
+      if(Array.isArray(e) || String(e).charAt(0) !== '^') return;
+      var set = String(e).slice(1).split('~');
+      // 저장된 후보 묶음이 지금 후보 안에 모두 들어 있고, 1순위 품목도 지금 후보에 있으면 적용
+      if(!set.every(function(k){ return cur[k]; })) return;
+      var gk = poNorm(gname).replace(/[,+=~^]/g,'');
+      if(!cur[gk]) return;
+      if(set.length > bestSize){ best = cur[gk]; bestSize = set.length; }
+    });
+  });
+  return best;
+}
+function setAmbigPriority(ci){
+  var it = parsedItems[ambigIdx];
+  if(!it || !it.candidates) return;
+  var names = it.candidates.map(function(c){ return c.gbase || String(c.gname).replace(/\s+(백색|흑색)$/,''); });
+  var key = ambigSetKey(names);
+  var target = names[ci];
+  var wasPri = (USER_KW[target] || []).indexOf(key) >= 0;
+  // 이 후보 묶음의 기존 1순위 지정은 모두 지운다
+  Object.keys(USER_KW).forEach(function(n){ if((USER_KW[n] || []).indexOf(key) >= 0) removeUserKw(n, key); });
+  if(!wasPri){
+    if(!USER_KW[target]) USER_KW[target] = [];
+    USER_KW[target].push(key);
+    saveUserKwLocal();
+    if(typeof fetch === 'function'){
+      fetch(SHEET_CSV, { method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=utf-8'},
+        body: JSON.stringify({action:'addKeywords', gName:target, keywords:[key]}) }).catch(function(e){});
+    }
+    showToast('★ '+target+' → 1순위 (다음부터 자동 선택)');
+    pickAmbig(it.candidates[ci].code);   // 1순위로 정하면서 이 줄도 그걸로
+  } else {
+    showToast('1순위 해제 — 다음부터 다시 선택창이 뜹니다');
+    openAmbigMod(ambigIdx);
+  }
 }
 function ambigPickFor(line){
   var key = ambigKey(line);
@@ -4234,7 +4285,7 @@ function ambigRemember(line, gName){
     body: JSON.stringify({action:'addKeywords', gName:gName, keywords:[key]}) }).catch(function(e){});
 }
 function userKwScore(gName, line){
-  var entries = (USER_KW[gName] || []).filter(function(e){ return Array.isArray(e) || String(e).charAt(0) !== '='; });
+  var entries = (USER_KW[gName] || []).filter(function(e){ return Array.isArray(e) || !/^[=^]/.test(String(e)); });
   if(!entries || !entries.length) return 0;
   var nLine = poNorm(line);
   var best = 0;
@@ -4426,8 +4477,39 @@ function poApplySynonyms(s){
   });
   r = r.replace(/장수(?!\s*장갑)/g, ' ');
   r = r.replace(/\s+/g,' ').trim();
-  // 영문 본체색 → 한글 (black/white → 블랙/화이트 → 아래 사전에서 흑색/백색 병기)
-  r = r.replace(/black/gi, '블랙').replace(/white/gi, '화이트');
+  // M바/엠바 → M-bar 를 맨 먼저 (평판 규칙이 M-bar를 보고 일반 평판으로 바꾸지 않게. "(M바.장)" 같은 표기 포함)
+  r = r.replace(/(?:엠|M|m)\s*-?\s*(?:바|BAR|Bar|bar)/g, 'M-bar');
+  // 괄호 안 M-bar는 꺼낸다 ("(M-bar.장)" → " M-bar 장 ") — 괄호째 지워지는 것 방지
+  r = r.replace(/\(([^)]*M-bar[^)]*)\)/g, function(m, inner){ return ' ' + inner.replace(/[.,·]/g, ' ') + ' '; });
+  // 오타·외래어 통일
+  r = r.replace(/인찌구|인치구/g, '인지구').replace(/옐로우|옐로/g, 'Yellow').replace(/블루/g, 'Blue');
+  // 형광등(직관) 와트만 적은 표기: "형광등 32 D 삼파장" → FHF 32, "형광등 20 D" → FL 20 SS D, "형광등 40 D" → FL 40
+  //  (32는 FHF 32SS가 주력. 예전엔 FL 32SS Yellow(색구)로 잡혔다)
+  if(/형광등|삼파장/.test(r) && !/\b(FL|FHF|FPL|FCL|EL)\b/i.test(r) ){
+    var __tubeEx = /EX|SS/i.test(r);
+    var __tubeColor = /블루|옐로|핑크|칼라|컬러|색구|blue|yellow|pg/i.test(r);
+    // 첫 번째 와트 숫자 하나만 바꾼다 (뒤의 수량 "10개"는 건드리지 않음)
+    r = r.replace(/(^|\s)(10|20|30|32|40)(?:\s*W)?(?=\s|$|[^\dWw*개박])/i, function(m0, sp, w){
+      if(w === '32') return sp + (__tubeColor ? 'FL 32SS ' : 'FHF 32 ');
+      if(w === '20' && !__tubeColor && !__tubeEx) return sp + 'FL 20 SS D ';
+      return sp + 'FL ' + w + ' ';
+    });
+  }
+  // EL(삼파장) 약식 표기: "11 CD", "CD 20" → "EL 11", "EL 20"  (CD = 삼파장 컴팩트)
+  if(!/\bEL\b/i.test(r)){
+    r = r.replace(/(?:^|\s)(\d{2,3})\s*CD\b/i, ' EL $1').replace(/\bCD\s*-?\s*(\d{2,3})\b/i, 'EL $1');
+  }
+  r = r.replace(/\bCD\b/gi, ' ');
+  // FPL 약식 표기: "36 PL", "PL 36", "PL36" → "FPL 36"  (FPL 안의 PL은 건드리지 않음)
+  r = r.replace(/(?:^|\s)(\d{2})\s*PL\b/i, ' FPL $1').replace(/\bPL\s*-?\s*(\d{2})\b/i, 'FPL $1');
+  // 베젤리스 = 슬림베젤(예전 이름), 리모콘 = 리모컨, 투광기 = 투광등
+  r = r.replace(/베젤\s*리스/g, '슬림베젤').replace(/리모콘/g, '리모컨').replace(/투광기/g, '투광등');
+  // 슬림베젤 방등은 사각이 기본 (원형은 나중에 나와서 "원형"을 적고, 사각은 안 적음)
+  if(/슬림\s*베젤/.test(r) && /(^|[^주])방\s*등/.test(r) && !/원형|사각|주방|루브/.test(r)){   // 루브 슬림베젤 방등은 별도 품목
+    r = r.replace(/(^|[^주])방\s*등/, '$1사각방등');
+  }
+  // 인치 표기: 8", 6”, 10″ → 8인치 (괄호 안 "(8")"도 포함)
+  r = r.replace(/(\d{1,2})\s*(?:["”″]|''|inch\b|in\b)/gi, '$1인치');
   // 영문 본체색 → 한글 (black/white → 블랙/화이트 → 아래 사전에서 흑색/백색 병기)
   r = r.replace(/black/gi, '블랙').replace(/white/gi, '화이트');
   // 볼전구 = 볼구 (품목명). "전구"가 색온도로 오인되지 않게 먼저 통일
@@ -4563,7 +4645,9 @@ function poApplySynonyms(s){
   // ── 특수 규칙: 엣지 계열 + 직부/직하 = 슬림 샤인 (엣지평판 자체와 구분) ──
   // "엣지평판직부", "엣지평판 직부", "엣지직부", "엣지직하", "엣지평판직하" 등을 슬림 샤인으로
   // (직부/직하가 붙은 경우만! 순수 "엣지평판"은 그대로 둠)
-  if(/엣지/.test(r) && /직부|직하/.test(r) && /평판|엣지\s*직/.test(r)){
+  // 단, 원형·사각·센서·인치(8", 10인치)가 붙으면 엣지 원형/사각 직부등이므로 건드리지 않는다
+  if(/엣지/.test(r) && /직부|직하/.test(r) && /평판|엣지\s*직/.test(r)
+     && !/원형|사각|센서|인치|\d\s*["”″]/.test(r)){
     // 엣지평판직부/엣지평판직하/엣지직부/엣지직하 → 슬림 샤인
     r = r.replace(/엣지\s*평판\s*(직부|직하)/g, '슬림 샤인');
     r = r.replace(/엣지\s*(직부|직하)/g, '슬림 샤인');
@@ -4650,8 +4734,11 @@ function poExtractWatt(s){
   var m=s.match(/(\d+)\s*(?:[wW]|와트|웟트|웟)/);
   if(m) return m[1];
   // W 없는 경우: 박스/개/인치/색온도 숫자가 아닌 첫 숫자
-  var cleaned = s.replace(/\d+\s*(박스|개|인치|["”″])/g,'').replace(/6500|3000|4000|5700/g,'');
-  var m2 = cleaned.match(/(\d{2,3})/); // 2~3자리 (와트는 보통 8~200)
+  // T5/T8 뒤의 300·600·900·1200은 길이(mm)이지 와트가 아니다
+  if(/\bT\s*-?\s*(5|8|10)\b/i.test(s)) return null;
+  var cleaned = s.replace(/\d+\s*(박스|개|인치|["”″]|mm)/gi,'').replace(/6500|3000|4000|5700/g,'');
+  // 2~3자리 "독립된" 숫자만 (예전엔 "1200"의 앞 세 자리 120을 와트로 읽었다)
+  var m2 = cleaned.match(/(?:^|\D)(\d{2,3})(?!\d)/); // 와트는 보통 8~200
   if(m2){ var n=parseInt(m2[1]); if(n>=3 && n<=300) return m2[1]; }
   return null;
 }
@@ -4675,7 +4762,7 @@ var PO_DISTINCT = ['거실주방','거실','주방','방등','십자','일자','
 var PO_MODIFIERS = ['스마트','원터치','리모컨','슬림베젤','소프트','루브','엣지','퓨어','국산','에코','브라켓','M-bar','고효율','샤인스마트','T담파'];
 // 필수 수식어: 제품명에 이 단어가 있으면 발주서에도 그 단어가 있어야만 후보가 된다.
 // (브라켓·M-bar는 전혀 다른 물건이라, 크기·계열이 같다는 이유로 후보에 끼면 안 됨)
-var PO_REQUIRED_MODS = ['브라켓','M-bar','에코','고효율','KS'];   // KS 평판 샤인은 'KS'가 있어야만   // 고효율 평판은 '고효율'이 있어야만   // 에코 원형 센서등·직부등은 '에코'가 있어야만
+var PO_REQUIRED_MODS = ['브라켓','M-bar','에코','고효율','KS','연결선','전원코드'];   // KS 평판 샤인은 'KS'가 있어야만   // 고효율 평판은 '고효율'이 있어야만   // 에코 원형 센서등·직부등은 '에코'가 있어야만
 // 제품명이 필수 수식어를 갖고 있는데 발주 줄에 없으면 true (= 후보에서 빼야 함)
 function poMissingRequiredMod(gName, sLine){
   var nName = poNorm(gName), nLine = poNorm(sLine);
@@ -5026,7 +5113,7 @@ function poHasProduct(line){
   // 사이즈 표기(1285*320)나 엣지/샤인/슬림 키워드도 품목으로 인정
   if(/\d{3,4}\s*[*xX×]\s*\d{3,4}/.test(line)) return true;
   // 형광등·램프 코드류 (FHF/FL/FPL/PL/EL/CFL, SS EX-D, 삼파장 등) - 와트 표기 없이 오는 경우
-  if(/\bf?hf\b|\bf?pl\s*\d|\bfpl\b|\bfl\b|\bpl\s*\d|\bcfl\b|\bel\b|\bel\s*-?\s*\d{2,3}|대모갈|소모갈|ss\s*ex|ssex|ex-?[dl]|삼파장|형광/i.test(line)) return true;
+  if(/\bf?hf\b|\bf?pl\s*\d|\bfpl\b|\bfl\b|\bpl\s*\d|\bcfl\b|\bel\b|\d{2,3}\s*cd\b|\bcd\s*\d{2,3}|\d{2}\s*pl\b|\bel\s*-?\s*\d{2,3}|대모갈|소모갈|ss\s*ex|ssex|ex-?[dl]|삼파장|형광/i.test(line)) return true;
   // 한글로 적은 PAR 약칭(파30/빠30)도 품목으로 인정
   if(/[파빠]\s*(20|30|38)\b/.test(line)) return true;
   return /\d+\s*[wW]|\d+\s*(?:와트|웟트|웟)|인치|["”″]|등|램프|장갑|크립톤|투광|다운|평판|벌브|볼구|볼\s*\d|볼\s*전구|a\s*-?\s*19|ai9|al9|mr|par|t5|t8|t10|촛대|볼구|스틱|매장|인지|방등|거실|주방|스탠드|실링|트랙|엣지|샤인|슬림|모듈|센서|직부|원형|사각|펜던트|확산|집중|직관/i.test(line);
@@ -5415,6 +5502,9 @@ function parseOrderItems(text){
     // ERP 발주서를 사진으로 읽으면 "품명 8809025009713개"처럼 바코드 뒤에 단위 '개'가 붙어
     // 8,809,025,009,713개로 잡히던 문제 → 10자리 이상 숫자는 수량 후보에서 먼저 제거한다.
     var lineNoBc = line.replace(/\d{10,}/g, ' ');
+    // 천 단위 쉼표 수량("1,280", "1,280개")은 쉼표를 떼고 한 숫자로 읽는다 (예전엔 280으로 읽혔음)
+    var hadComma = /(?:^|[^\d,])\d{1,3}(?:,\d{3})+(?![\d,])/.test(lineNoBc);
+    lineNoBc = lineNoBc.replace(/(^|[^\d,])(\d{1,3}(?:,\d{3})+)(?![\d,])/g, function(m, pre, n){ return pre + n.replace(/,/g,''); });
     var qtyMatch = lineNoBc.match(/(\d+)\s*(박스|박|개|[bB][oO][xX]|[eE][aA])/);
     if(qtyMatch){
       // "박스"/"개" 명시된 경우 (현실적인 범위만 인정)
@@ -5438,7 +5528,7 @@ function parseOrderItems(text){
       if(endNum){
         var n = parseInt(endNum[1]);
         // 너무 큰 숫자(연도/전화 등)나 와트로 흔한 값 방지: 1~999 범위만 수량으로
-        if(n >= 1 && n <= 999) qty = n;
+        if(n >= 1 && (n <= 999 || (hadComma && n <= 99999))) qty = n;
       }
     }
     // 13자리 바코드 (텍스트로 붙여넣은 경우) → bcMap으로 품목 찾기
@@ -5586,6 +5676,36 @@ function parseOrderItems(text){
           var withWatt = ambigList.filter(function(cg){ return poExtractWatt(cg.name); });
           if(withWatt.length) ambigList = withWatt;
         }
+        // 일반 색온도(주광·주백·전구·D·L)를 적었으면 색구(칼라) 전용 품목은 뺀다
+        if(ct && ct !== '색구(칼라)' && ct !== '-'){
+          var byCol = ambigList.filter(function(cg){ return !cg.variants.every(function(vv){ return vv.ct === '색구(칼라)'; }); });
+          if(byCol.length) ambigList = byCol;
+        }
+        // "형광등"이라고 적었으면 EL(삼파장 램프)은 후보에서 뺀다
+        if(/형광등/.test(line) && !/\bEL\b/i.test(line)){
+          var byFl = ambigList.filter(function(cg){ return !/^EL\s/.test(cg.name); });
+          if(byFl.length) ambigList = byFl;
+        }
+        // 길이·규격 숫자(T5 1200, T10 Air 900 등)가 후보 이름에 그대로 있으면 그 후보만 남긴다
+        var lineNums = (poApplySynonyms(line).replace(/\d+\s*(개|박스|박|ea|box)/gi,' ').match(/(?:^|\D)(\d{3,4})(?!\d)/g) || [])
+          .map(function(x){ return x.replace(/\D/g,''); });
+        if(lineNums.length){
+          var byNum = ambigList.filter(function(cg){
+            var toks = cg.name.split(/[\s()*]+/);
+            return lineNums.some(function(n){ return toks.indexOf(n) >= 0; });
+          });
+          if(byNum.length && byNum.length < ambigList.length){
+            // 1순위(g)가 숫자 조건에 맞으면 g를 그대로 두고, 남은 후보만 줄인다
+            var gToks = g.name.split(/[\s()*]+/);
+            var gHasNum = lineNums.some(function(n){ return gToks.indexOf(n) >= 0; });
+            if(gHasNum || byNum.some(function(cg){ return cg.name === g.name; })){
+              ambigList = byNum;
+            } else {
+              ambigList = byNum;
+              if(ambigList.length === 1){ g = ambigList[0]; v = poPickVariant(g, ct, line) || g.variants[0]; }
+            }
+          }
+        }
         // AC/DC가 정해졌으면(직접 적었거나 주차장등 R버전 규칙) 반대 전원 후보는 뺀다
         var acdc = (poApplySynonyms(line).match(/\b(AC|DC)\b/i) || [])[1];
         if(acdc){
@@ -5614,10 +5734,31 @@ function parseOrderItems(text){
         if(memHit){
           g = memHit;
           v = poPickVariant(g, ct, line) || g.variants[0];
+          // 다른 후보로 바꿀 수 있게 후보 목록은 남긴다
+          var __memAlt = [memHit].concat(ambigList.filter(function(cg){ return cg !== memHit; })).map(function(cg){
+            var cv = poPickVariant(cg, ct, line) || cg.variants[0];
+            return {code:cv.code, ename:cv.ename, gname:cg.name, ct:cv.ct, gbase:cg.name};
+          });
           ambigList = [];
         }
       }
       if(ambigList.length >= 2){
+        var __cands = ambigList.map(function(cg){
+            var cv = poPickVariant(cg, ct, line);
+            if(!cv) cv = cg.variants[0];
+            var bodyC = '';
+            var bm = (cv.ename||'').match(/(백색|흑색)/);
+            if(bm && cg.name.indexOf(bm[1]) < 0) bodyC = ' '+bm[1];
+            return {code:cv.code, ename:cv.ename, gname:cg.name+bodyC, ct:cv.ct, gbase:cg.name};
+        });
+        // 1순위로 정해 둔 품목이 후보에 있으면 → 그걸로 바로 잡고, 나머지는 2순위 이하로 바꿀 수 있게 남긴다
+        var __pri = ambigPriorityFor(ambigList.map(function(cg){ return cg.name; }));
+        var __pc = __pri ? __cands.filter(function(c){ return c.gbase === __pri; })[0] : null;
+        if(__pc){
+          items.push({code:__pc.code, ename:__pc.ename, gname:__pri, ct:__pc.ct, qty:qty, unit:unit,
+            rawText:line, origText:line, priPick:true,
+            altCands: [__pc].concat(__cands.filter(function(c){ return c !== __pc; }))});
+        } else
         // 후보 여러 개 → 선택 대기 상태
         items.push({
           code:v.code, ename:v.ename, gname:g.name, ct:v.ct, qty:qty, unit:unit,
@@ -5633,7 +5774,10 @@ function parseOrderItems(text){
           })
         });
       } else {
-        items.push({code:v.code, ename:v.ename, gname:g.name, ct:v.ct, qty:qty, unit:unit, rawText:line, origText:line});
+        var __it0 = {code:v.code, ename:v.ename, gname:g.name, ct:v.ct, qty:qty, unit:unit, rawText:line, origText:line};
+        if(typeof __memAlt !== 'undefined' && __memAlt && __memAlt.length > 1) __it0.altCands = __memAlt;
+        __memAlt = null;   // 다음 줄로 넘어가지 않게
+        items.push(__it0);
       }
     } else {
       items.push({code:'?', ename:line, gname:line, ct:'-', qty:qty, unit:unit, unconfirmed:true, rawText:line, origText:line});
@@ -6451,6 +6595,8 @@ function parsePreview(reparse){
       // 지정하면 그 표기를 별칭으로 쌓아두므로 다음부터는 저절로 맞는다.
       var rawEsc = (it.rawText||it.ename||'').replace(/'/g,"\\'").replace(/"/g,'&quot;');
       btn = ' <button onclick="openKwMod(\''+rawEsc+'\')" style="background:none;border:none;color:#C4B5FD;font-size:11px;cursor:pointer;padding:0 1px;user-select:none" title="키워드로 학습">🧠</button>';
+    } else if(!it.ambiguous && it.altCands && it.altCands.length > 1){
+      btn = ' <button onclick="openAmbigMod('+m.idx+')" title="다른 후보로 바꾸기 (2순위 등)" style="background:#FEF9C3;color:#A16207;border:1px solid #FDE68A;border-radius:4px;padding:0 5px;font-size:9px;font-weight:700;cursor:pointer;font-family:Noto Sans KR,sans-serif;white-space:nowrap;user-select:none">'+(it.priPick?'★1순위 ':'')+'⇄'+(it.altCands.length-1)+'</button>';
     } else if(it.ambiguous){
       btn = ' <button onclick="openAmbigMod('+m.idx+')" style="background:#EA580C;color:#fff;border:none;border-radius:4px;padding:1px 5px;font-size:9px;font-weight:700;cursor:pointer;font-family:Noto Sans KR,sans-serif;white-space:nowrap;user-select:none">🔀'+it.candidates.length+'</button>';
     } else {
@@ -7423,15 +7569,26 @@ var ambigIdx = -1;
 function openAmbigMod(idx){
   ambigIdx = idx;
   var it = parsedItems[idx];
-  if(!it || !it.candidates) return;
+  if(!it) return;
+  if(!it.candidates && it.altCands) it.candidates = it.altCands;   // 1순위로 잡힌 줄 → 2순위로 바꾸기
+  if(!it.candidates) return;
   document.getElementById('ambigRaw').textContent = it.rawText || it.gname || '';
-  var h = '';
-  it.candidates.forEach(function(c){
+  var names = it.candidates.map(function(c){ return c.gbase || String(c.gname).replace(/\s+(백색|흑색)$/,''); });
+  var pri = ambigPriorityFor(names);
+  var h = '<div style="font-size:11px;color:var(--ink3);margin:-2px 0 8px">☆를 누르면 <b>1순위</b>로 정해 둡니다 — 다음부터 이 후보들이 나오면 1순위로 바로 잡히고, 필요할 때만 2순위로 바꾸면 됩니다.</div>';
+  it.candidates.forEach(function(c, ci){
     var ctL = (c.ct && c.ct!=='-') ? ctText(c.ct, c.ename) : '';
     var isCur = c.code === it.code;
-    h += '<div onclick="pickAmbig(\''+c.code+'\')" style="padding:11px;border:1.5px solid '+(isCur?'#EA580C':'#eee')+';border-radius:8px;margin-bottom:6px;cursor:pointer;background:'+(isCur?'#FFF7ED':'#fff')+'">'
-      + '<div style="font-size:13px;font-weight:600;color:#1A1814">'+(isCur?'✅ ':'')+c.gname+(ctL?' <span style="color:#2855A0">'+ctL+'</span>':'')+'</div>'
-      + '<div style="font-size:10px;color:#999;font-family:monospace;margin-top:2px">'+c.code+'</div>'
+    var base = names[ci];
+    var isPri = pri && base === pri;
+    var rank = pri ? (isPri ? '1순위' : '') : '';
+    h += '<div style="display:flex;align-items:stretch;gap:6px;margin-bottom:6px">'
+      + '<div onclick="pickAmbig(\''+c.code+'\')" style="flex:1;padding:11px;border:1.5px solid '+(isCur?'#EA580C':'#eee')+';border-radius:8px;cursor:pointer;background:'+(isCur?'#FFF7ED':'#fff')+'">'
+      +   '<div style="font-size:13px;font-weight:600;color:#1A1814">'+(isCur?'✅ ':'')+c.gname+(ctL?' <span style="color:#2855A0">'+ctL+'</span>':'')
+      +     (rank?' <span style="font-size:10px;font-weight:700;color:#fff;background:#CA8A04;border-radius:3px;padding:1px 5px">★ '+rank+'</span>':'')+'</div>'
+      +   '<div style="font-size:10px;color:#999;font-family:monospace;margin-top:2px">'+c.code+'</div>'
+      + '</div>'
+      + '<button onclick="setAmbigPriority('+ci+')" title="'+(isPri?'1순위 해제':'이 품목을 1순위로')+'" style="width:44px;border:1.5px solid '+(isPri?'#CA8A04':'#eee')+';border-radius:8px;background:'+(isPri?'#FEF9C3':'#fff')+';font-size:18px;cursor:pointer;color:'+(isPri?'#CA8A04':'#BBB')+'">'+(isPri?'★':'☆')+'</button>'
       + '</div>';
   });
   document.getElementById('ambigList').innerHTML = h;
@@ -7445,8 +7602,9 @@ function pickAmbig(code){
   if(!chosen) return;
   // 선택 확정: ambiguous 해제 (원문·줄번호 등은 그대로 유지 → 왼쪽 원본과 줄이 어긋나지 않게)
   var nx = {};
-  Object.keys(it).forEach(function(k){ if(k !== 'candidates' && k !== 'ambiguous') nx[k] = it[k]; });
+  Object.keys(it).forEach(function(k){ if(k !== 'candidates' && k !== 'ambiguous' && k !== 'priPick') nx[k] = it[k]; });
   nx.code = chosen.code; nx.ename = chosen.ename; nx.gname = chosen.gname; nx.ct = chosen.ct;
+  nx.altCands = it.candidates;   // 고른 뒤에도 다시 바꿀 수 있게 후보는 남겨 둔다
   parsedItems[ambigIdx] = nx;
   // 같은 표현이 다음에 오면 이 품목으로 (선택 기억 · 바코드 중복 줄은 제외)
   var gBase = String(chosen.gname||'').replace(/\s+(백색|흑색)$/,'');
