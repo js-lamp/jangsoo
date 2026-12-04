@@ -1088,6 +1088,9 @@ button.sb .sb-s{font-size:.8em;opacity:.85}
         <label style="font-size:11px;display:flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap;margin-left:auto">
           <input id="admLow" type="checkbox" onchange="admRender()" style="cursor:pointer" /> 부족만
         </label>
+        <label title="ERP 재고표에서 불용/단종이거나 직접 단종 체크한 품목" style="font-size:11px;display:flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap">
+          <input id="admDisc" type="checkbox" onchange="admRender()" style="cursor:pointer" /> 단종 보기
+        </label>
         <button class="adm-btn" onclick="admCopy()" style="background:var(--ink);color:#fff">📋 복사</button>
         <button class="adm-btn" onclick="closeAdmMod()" style="background:#F3F4F6;color:var(--ink2);border:1px solid var(--bdr)">✕ 닫기</button>
       </div>
@@ -9043,6 +9046,7 @@ function admEnter(){
   admSetUnlocked(true);
   admBuildFilters();
   admRender();
+  admDiscLoad();
   admShowTab('stock');   // 탭 버튼 상태 맞추기
 }
 function openAdmMod(){
@@ -9088,6 +9092,52 @@ function admStockIncoming(sd){
   var when = sd.eta || (sd.w ? Object.keys(sd.w)[0] : '미정');
   return [{ ansan: when, qty: qty }];
 }
+// ── 단종 품목: ERP 재고표 "구분"이 불용/단종이면 자동, 관리자가 직접 체크/해제도 가능(이 기기에 저장) ──
+// 직접 체크한 단종 표시는 서버(구글시트 '단종표시' 탭)에 저장 → 모든 기기 공통. 이 기기에는 마지막 값을 임시 보관.
+var ADM_DISC_LS = 'jsDiscMarks';
+var __admDisc = null;
+function admDiscMarks(){
+  if(__admDisc) return __admDisc;
+  try{ __admDisc = JSON.parse(localStorage.getItem(ADM_DISC_LS) || '{}') || {}; }catch(e){ __admDisc = {}; }
+  return __admDisc;
+}
+function admDiscSaveLocal_(){ try{ localStorage.setItem(ADM_DISC_LS, JSON.stringify(__admDisc || {})); }catch(e){} }
+function admDiscPost_(payload){
+  payload.pw = adminPw();
+  return fetch(SHEET_CSV, { method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(payload) })
+    .then(function(r){ return r.text(); })
+    .then(function(t){ var o = null; try{ o = JSON.parse(t); }catch(e){} return o || {}; });
+}
+// 관리자 화면 열 때 서버의 단종 표시를 받아온다
+function admDiscLoad(){
+  admDiscPost_({ action:'discMarks' }).then(function(o){
+    if(!o.ok || !o.marks) return;
+    __admDisc = o.marks; admDiscSaveLocal_();
+    try{ admRender(); }catch(e){}
+  }).catch(function(){});
+}
+function admIsDisc(code, sd){
+  var m = admDiscMarks();
+  if(m[code] === 1) return true;      // 직접 단종 체크
+  if(m[code] === 0) return false;     // 직접 해제 (ERP에 단종이어도 보이게)
+  return !!(sd && sd.d);
+}
+function admToggleDisc(code, ev){
+  if(ev) ev.stopPropagation();
+  var m = admDiscMarks();
+  var sd = (typeof STOCK !== 'undefined' && STOCK) ? STOCK[code] : null;
+  var now = admIsDisc(code, sd);
+  var erp = !!(sd && sd.d);
+  var want = !now;
+  var mark = (want === erp) ? null : (want ? 1 : 0);
+  if(mark === null) delete m[code]; else m[code] = mark;
+  admDiscSaveLocal_();
+  admRender();
+  admDiscPost_({ action:'setDisc', code: code, mark: mark }).then(function(o){
+    if(o.ok) showToast(want ? '✓ ' + code + ' 단종 표시 — 모든 기기에서 숨깁니다' : '✓ ' + code + ' 단종 해제');
+    else showToast('⚠ 서버 저장 실패 — 이 기기에만 적용됨' + (o.error ? ' (' + o.error + ')' : ''));
+  }).catch(function(){ showToast('⚠ 서버 연결 실패 — 이 기기에만 적용됨'); });
+}
 function admRows(){
   var rows = [];
   G.forEach(function(g){
@@ -9098,7 +9148,8 @@ function admRows(){
         qty:(sd && typeof sd.s === 'number') ? sd.s : null,
         rate:(sd && sd.r !== null && sd.r !== undefined) ? sd.r : null,
         box:(typeof QTY_MAP !== 'undefined' && QTY_MAP[v.code]) ? QTY_MAP[v.code] : 1,
-        cont:(typeof CONTAINERS !== 'undefined' && CONTAINERS[v.code]) ? CONTAINERS[v.code] : admStockIncoming(sd)
+        cont:(typeof CONTAINERS !== 'undefined' && CONTAINERS[v.code]) ? CONTAINERS[v.code] : admStockIncoming(sd),
+        disc: admIsDisc(v.code, sd)
       });
     });
   });
@@ -9303,8 +9354,12 @@ function admFiltered(){
   var q = (document.getElementById('admQ').value||'').trim().toLowerCase();
   var lowOnly = document.getElementById('admLow').checked;
   var sort = document.getElementById('admSort').value;
-  var rows = admRows().filter(function(r){
+  var showDisc = !!(document.getElementById('admDisc') && document.getElementById('admDisc').checked);
+  var all = admRows();
+  window.__admDiscHidden = 0;
+  var rows = all.filter(function(r){
     if(cat && r.cat !== cat) return false;
+    if(r.disc && !showDisc){ window.__admDiscHidden++; return false; }
     if(sub && r.sub !== sub) return false;
     if(lowOnly && !(r.rate !== null && r.rate < ADM_LOW)) return false;
     if(q){
@@ -9337,7 +9392,8 @@ function admRender(){
     + ' · <span style="color:#F97316;font-weight:700">부족('+ADM_LOW+'% 미만) '+low.length+'개</span>'
     + ' · <span style="color:#DC2626;font-weight:700">심각('+ADM_CRIT+'% 미만) '+crit.length+'개</span>'
     + (low.length ? ' · 그중 <b>'+lowIn.length+'개</b>는 입고 예정 있음' : '')
-    + (known.length < rows.length ? ' · <span style="color:var(--ink3)">재고정보 없음 '+(rows.length-known.length)+'개</span>' : '');
+    + (known.length < rows.length ? ' · <span style="color:var(--ink3)">재고정보 없음 '+(rows.length-known.length)+'개</span>' : '')
+    + (window.__admDiscHidden ? ' · <span style="color:var(--ink3)">단종 '+window.__admDiscHidden+'개 숨김</span>' : '');
 
   if(!rows.length){
     document.getElementById('admList').innerHTML = '<div style="padding:30px;text-align:center;color:var(--ink3);font-size:13px">해당하는 품목이 없습니다</div>';
@@ -9354,7 +9410,8 @@ function admRender(){
   rows.forEach(function(r, i){
     var stripe = (i%2===1) ? '#FAFAFA' : '#fff';
     var isLow = (r.rate !== null && r.rate < ADM_LOW);
-    var bg = (r.rate !== null && r.rate < ADM_CRIT) ? '#FEF2F2' : (isLow ? '#FFF7ED' : stripe);
+    var bg = r.disc ? '#F3F4F6' : ((r.rate !== null && r.rate < ADM_CRIT) ? '#FEF2F2' : (isLow ? '#FFF7ED' : stripe));
+    if(r.disc){ isLow = false; }
     var nx = admNextIn(r.cont);
     var inTxt = nx
       ? '<span style="color:'+(nx.fixed?'#0EA5E9':'#9CA3AF')+';font-weight:700">'+nx.txt+'</span>'
@@ -9367,7 +9424,10 @@ function admRender(){
       + '<div class="c-code">'+r.code+'</div>'
       + '<div class="c-nm" title="'+nmFull.replace(/"/g,'&quot;')+'">'+r.gname
         + (r.ct && r.ct!=='-' ? ' <span style="font-size:10px;color:var(--ink3);font-weight:500">'+(ctL[r.ct]||r.ct)+'</span>' : '')
-        + '<div class="adm-sub" style="font-size:10px;color:var(--ink3);font-weight:400">'+r.cat+' · '+r.sub+'</div></div>'
+        + (r.disc ? ' <span style="font-size:9px;background:#6B7280;color:#fff;border-radius:3px;padding:1px 4px;font-weight:700">단종</span>' : '')
+        + '<div class="adm-sub" style="font-size:10px;color:var(--ink3);font-weight:400">'+r.cat+' · '+r.sub
+        + ' <button onclick="admToggleDisc(\''+r.code+'\', event)" title="'+(r.disc?'단종 해제':'단종으로 표시하고 숨기기')+'" style="margin-left:4px;font-size:9.5px;padding:0 5px;border:1px solid var(--bdr);background:#fff;border-radius:4px;color:'+(r.disc?'#059669':'#6B7280')+';cursor:pointer;font-family:inherit">'+(r.disc?'단종 해제':'단종 체크')+'</button>'
+        + '</div></div>'
       + '<div class="c-qty">'+(r.qty!==null?r.qty.toLocaleString():'<span style="color:var(--ink3);font-size:11px">정보없음</span>')+boxTxt+'</div>'
       + '<div class="c-rate" style="color:'+admRateColor(r.rate)+'">'+admRateTxt(r.rate)+'</div>'
       + '<div class="c-in">'+inTxt+'</div>'
@@ -9961,6 +10021,12 @@ function parseStockArray(data) {
     etaCol = (fc.eta >= 0) ? fc.eta : -1;
     if(fc.code >= 0){ codeCol = fc.code; dataStart = fc.hdr + 1; }
   }
+  // "구분" 열 (정상(주력) / 정상(비주력) / 불용/단종 / 장기) — 머리글이 정확히 "구분"인 첫 열
+  var gubunCol = -1;
+  (function(){
+    var hr = data[(fc.hdr >= 0 ? fc.hdr : Math.max(0, dataStart - 2))] || [];
+    for(var j = 0; j < hr.length; j++){ if(String(hr[j]||'').replace(/\s+/g,'') === '구분'){ gubunCol = j; break; } }
+  })();
   console.log('파싱: code='+codeCol+' stock='+stockCol+' proper='+properCol+' eta='+etaCol+' dataStart='+dataStart);
 
   // 데이터 파싱
@@ -10006,7 +10072,9 @@ function parseStockArray(data) {
       etaDate = fmtStockDate(row[etaCol]);
     }
 
-    result[code] = {s:s, p:proper, r:r, w:Object.keys(weeks).length>0?weeks:null, eta:etaDate||null};
+    // ERP 재고표 "구분" 열이 불용/단종이면 단종 표시
+    var disc = (gubunCol >= 0 && /단종|불용/.test(String(row[gubunCol]||'')));
+    result[code] = {s:s, p:proper, r:r, w:Object.keys(weeks).length>0?weeks:null, eta:etaDate||null, d:disc?1:0};
   }
   console.log('재고파싱 완료: '+Object.keys(result).length+'개');
   return result;
