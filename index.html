@@ -4679,6 +4679,12 @@ function poApplySynonyms(s){
   r = r.replace(/\b(FL|FHF|FPL|FCL|EL)(\d{2,3})/gi, '$1 $2').replace(/(\d)(yellow|blue)\b/gi, '$1 $2');
   // FHF 32에 색(Yellow/Blue)을 적었으면 색구 FL 32SS (FHF에는 색구가 없다)
   if(/\bFHF\s*32/i.test(r) && /yellow|blue/i.test(r)) r = r.replace(/\bFHF\s*32(\s*SS)?(\s*EX)?/i, 'FL 32SS');
+  // FL 32만 적으면 ERP는 FHF 32 (FL 32는 색구만 있다). 색(Yellow/Blue/Red…)을 적었으면 FL 32SS 색구로
+  r = r.replace(/레드|빨강/g, 'Red').replace(/그린|초록/g, 'Green').replace(/(\d)(red|green)\b/gi, '$1 $2');
+  if(/\bFL\s*32/i.test(r)){
+    if(/yellow|blue|red|green|pink|핑크|색구|칼라|컬러/i.test(r)) r = r.replace(/\bFL\s*32\s*W?(\s*SS)?/i, 'FL 32SS');
+    else r = r.replace(/\bFL\s*32\s*W?(\s*SS)?(\s*EX)?(\s*-?\s*D\b)?/i, 'FHF 32 SS EX-D');
+  }
   // 거실등 브라켓: "거실 6등브라켓" → "거실 6등용 브라켓" (거실 2등 등기구로 잡히지 않게)
   r = r.replace(/(\d)\s*등\s*용?\s*브라켓/g, '$1등용 브라켓');
   // 형광등(직관) 와트만 적은 표기: "형광등 32 D 삼파장" → FHF 32, "형광등 20 D" → FL 20 SS D, "형광등 40 D" → FL 40
