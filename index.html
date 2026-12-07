@@ -979,8 +979,9 @@ button.sb .sb-s{font-size:.8em;opacity:.85}
     <div class="dhd"><span style="font-size:18px">🚚</span><div class="dhd-t">배송 정보 입력</div><button class="dhd-x" onclick="dClose()">&#215;</button></div>
     <div class="dscroll">
       <div class="dsec">
-        <div class="dlbl">대리점명</div>
-        <input class="dinp" id="dStoreName" type="text" placeholder="대리점 이름 입력" style="margin-bottom:0"/>
+        <div class="dlbl" style="display:flex;align-items:center;justify-content:space-between">대리점명
+          <label style="display:flex;align-items:center;gap:4px;font-size:12px;font-weight:700;color:var(--ink2);cursor:pointer"><input type="checkbox" id="dStorePin" onchange="onDStorePin(this.checked)" style="width:16px;height:16px;margin:0"> 📌 고정</label></div>
+        <input class="dinp" id="dStoreName" type="text" placeholder="대리점 이름 입력" style="margin-bottom:0" oninput="syncDStorePin()"/>
       </div>
       <div class="dsec">
         <div class="dlbl">배송지</div>
@@ -8622,6 +8623,7 @@ function dOpen(items,store){
   // 대리점명 자동 입력
   var storeInp=document.getElementById('dStoreName');
   if(storeInp) storeInp.value = store || getPinnedStore() || '';
+  syncDStorePin();
   document.getElementById('dRcvNm').value='';
   document.getElementById('dRcvPh').value='';
   document.getElementById('dRcvAd').value='';
@@ -8841,6 +8843,23 @@ function toggleStorePin(){
   }
 }
 function onStoreNameInput(){ renderStorePin(); }
+// 보내기 창의 📌 고정 체크
+function syncDStorePin(){
+  var c=document.getElementById('dStorePin'), i=document.getElementById('dStoreName');
+  if(!c||!i) return; var p=getPinnedStore();
+  c.checked = !!p && i.value.trim()===p;
+}
+function onDStorePin(on){
+  var i=document.getElementById('dStoreName'); var v=i?i.value.trim():'';
+  if(on){
+    if(!v){ showToast('대리점명을 먼저 입력해주세요'); document.getElementById('dStorePin').checked=false; if(i) i.focus(); return; }
+    setPinnedStore(v); showToast('📌 대리점명 고정: ' + v);
+    var m=document.getElementById('storeName'); if(m) m.value=v;
+  } else {
+    setPinnedStore(''); showToast('대리점명 고정 해제');
+  }
+  renderStorePin();
+}
 // 앱 시작 시 고정된 주문처명 자동 입력
 function applyPinnedStore(){
   var pinned = getPinnedStore();
@@ -9073,6 +9092,7 @@ function showStorePrompt(callback){
     +'<div style="font-size:12px;color:#5C5850;margin-bottom:10px">발주서에 대리점명이 표기됩니다.</div>'
     +'<input id="storePromptInp" type="text" placeholder="대리점 이름 입력" '
     +'style="width:100%;padding:11px 13px;font-size:14px;font-family:"Noto Sans KR",sans-serif;border:1.5px solid #E4E0D8;border-radius:8px;outline:none;color:#1A1814" />'
+    +'<label style="display:flex;align-items:center;gap:6px;margin-top:10px;font-size:13px;color:#1A1814;cursor:pointer"><input type="checkbox" id="storePromptPin" style="width:17px;height:17px;margin:0"> 📌 이 이름 고정 <span style="font-size:11px;color:#8A857B">(다음에도 자동 입력)</span></label>'
     +'</div>'
     +'<div style="padding:0 14px 14px;display:flex;gap:8px">'
     +'<button id="storePromptCancel" style="flex:1;padding:11px;background:#F5F3EE;color:#5C5850;border:1px solid #E4E0D8;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer">취소</button>'
@@ -9089,6 +9109,8 @@ function showStorePrompt(callback){
 
   function confirm(){
     var val = inp.value.trim();
+    var pinChk = document.getElementById('storePromptPin');
+    if(val && pinChk && pinChk.checked){ setPinnedStore(val); showToast('📌 대리점명 고정: ' + val); }
     el.remove();
     callback(val);
   }
