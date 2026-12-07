@@ -47,6 +47,7 @@ body{background:var(--bg);color:var(--ink);font-family:'Noto Sans KR',sans-serif
 .itile .nm small{font-weight:400;color:var(--ink3);font-size:10.5px;margin-left:3px}
 .itile.on{background:#EEF3FB;border:2px solid #2855A0;color:#2855A0;padding:5px 2px}
 .itile.on .nm small{color:#2855A0}
+@media(max-width:600px){.hd-sub{display:none}.hd{padding:8px 12px}.store-row{display:none}.hd-mgr-m{display:flex!important}#mgrHdInfo[style*="display: flex"]~.hd-mgr-m,#mgrHdInfo[style*="display:flex"]~.hd-mgr-m{display:none!important}}
 @media(max-width:600px){.vt-t{display:none}.vtog button{padding:3px 8px;font-size:14px}.icongrid{grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:4px;padding:5px 6px;max-height:30vh}.itile{padding:4px 2px;border-radius:8px}.itile.on{padding:3px 1px}.itile svg{width:20px;height:20px}.itile .nm{font-size:11px}}
 .subwrap{display:none;align-items:center;border-bottom:1px solid var(--bdr);background:var(--sur)}
 .subwrap.show{display:flex}
@@ -660,6 +661,7 @@ button.sb .sb-s{font-size:.8em;opacity:.85}
     <div id="mgrHdName" style="font-size:12px;font-weight:700;color:#fff"></div>
     <div id="mgrHdPhone" style="font-size:10px;color:rgba(255,255,255,.6)"></div>
   </div>
+  <button class="hd-mgr-m" onclick="openMgrModal()" title="담당자 설정" style="display:none;flex-direction:column;align-items:center;background:none;border:none;color:#fff;font-size:18px;cursor:pointer;padding:0 4px;line-height:1.1;font-family:'Noto Sans KR',sans-serif">👤<span style="font-size:9.5px;color:rgba(255,255,255,.7)">담당자</span></button>
   <button onclick="changeFontSize(-1)" style="background:none;border:none;color:rgba(255,255,255,.7);font-size:14px;cursor:pointer;padding:2px 5px;display:flex;flex-direction:column;align-items:center;gap:1px" title="글자 작게">
     <span style="font-size:13px;font-weight:700">A-</span>
     <span style="font-size:7px;opacity:.7">작게</span>
@@ -1903,9 +1905,20 @@ function renderIconGrid(subs, showAll){
   }
   subs.forEach(function(sub,i){
     if(!counts[i]) return;
-    tile(sub, counts[i], activeSub===sub, subIconSvg(sub), function(){ activeSub=sub; renderSubs(); renderLeft(null); });
+    tile(sub, counts[i], activeSub===sub, subIconSvg(sub), function(){ var st=grid.scrollTop; activeSub=sub; renderSubs(); renderLeft(null); grid.scrollTop=st; });
   });
+  fitIconGrid();
 }
+// 폰: 아이콘 칸은 2줄만 보이고 나머지는 칸 안에서 스크롤
+function fitIconGrid(){
+  var grid=document.getElementById('iconGrid'); if(!grid) return;
+  if(window.innerWidth>600){ grid.style.maxHeight=''; return; }
+  var t=grid.querySelectorAll('.itile'); if(!t.length) return;
+  var cs=getComputedStyle(grid), gap=parseFloat(cs.rowGap)||4;
+  var h=0; for(var i=0;i<t.length;i++){ h=Math.max(h,t[i].offsetHeight); }
+  grid.style.maxHeight=(h*2+gap+parseFloat(cs.paddingTop)+parseFloat(cs.paddingBottom)+h*0.3)+'px';
+}
+window.addEventListener('resize', fitIconGrid);
 // ── 대분류 ──
 function renderCats(){
   var bar=document.getElementById('catBar'); bar.innerHTML='';
