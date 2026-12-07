@@ -36,6 +36,18 @@ body{background:var(--bg);color:var(--ink);font-family:'Noto Sans KR',sans-serif
 .mgr-info.show{display:flex}
 .catbar{display:flex;align-items:center;gap:6px;padding:5px 10px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--bdr);background:var(--sur)}
 .catbar::-webkit-scrollbar{display:none}
+.vtog{margin-left:auto;position:sticky;right:0;z-index:1;display:flex;background:var(--sur2);border:1px solid var(--bdr);border-radius:8px;padding:2px;flex-shrink:0}
+.vtog button{border:none;background:transparent;padding:3px 9px;font-size:12px;border-radius:6px;cursor:pointer;color:var(--ink2);font-family:'Noto Sans KR',sans-serif;white-space:nowrap}
+.vtog button.on{background:#fff;color:#2855A0;font-weight:700;box-shadow:inset 0 0 0 1px #2855A0}
+.icongrid{display:none;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:5px;padding:6px 8px;max-height:34vh;overflow-y:auto;border-bottom:1px solid var(--bdr);background:var(--sur)}
+.icongrid.show{display:grid}
+.itile{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 3px;background:#fff;border:1px solid var(--bdr);border-radius:9px;cursor:pointer;font-family:'Noto Sans KR',sans-serif;color:var(--ink);min-width:0}
+.itile svg{width:24px;height:24px;flex-shrink:0}
+.itile .nm{font-size:11.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.itile .nm small{font-weight:400;color:var(--ink3);font-size:10.5px;margin-left:3px}
+.itile.on{background:#EEF3FB;border:2px solid #2855A0;color:#2855A0;padding:5px 2px}
+.itile.on .nm small{color:#2855A0}
+@media(max-width:600px){.vt-t{display:none}.vtog button{padding:3px 8px;font-size:14px}.icongrid{grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:4px;padding:5px 6px;max-height:30vh}.itile{padding:4px 2px;border-radius:8px}.itile.on{padding:3px 1px}.itile svg{width:20px;height:20px}.itile .nm{font-size:11px}}
 .subwrap{display:none;align-items:center;border-bottom:1px solid var(--bdr);background:var(--sur)}
 .subwrap.show{display:flex}
 .sarr{width:26px;height:34px;display:flex;align-items:center;justify-content:center;font-size:16px;color:var(--ink2);cursor:pointer;flex-shrink:0;background:var(--sur);border:none}
@@ -702,6 +714,8 @@ button.sb .sb-s{font-size:.8em;opacity:.85}
       <div class="subbar" id="subBar"></div>
       <button class="sarr r" onclick="scrollSub(1)">&#8250;</button>
     </div>
+    <!-- 아이콘 보기 -->
+    <div class="icongrid" id="iconGrid"></div>
     <!-- 검색 -->
     <div class="srchrow">
       <div class="srch-wrap">
@@ -1816,6 +1830,81 @@ function applyLeftPaneState(){
   toggleLeftPane(on);
 }
 
+
+// ── 보기 방식: 아이콘(기본) / 목록(기존) ──
+var viewMode=(function(){ try{ return localStorage.getItem('jsViewMode')||'icon'; }catch(e){ return 'icon'; } })();
+function setViewMode(m){
+  viewMode=m; try{ localStorage.setItem('jsViewMode',m); }catch(e){}
+  renderCats(); renderSubs();
+}
+var SUB_ICON_P={
+  '벌브':'<path d="M14 30h12M15 34h10M13 20a9 9 0 1 1 14 0c-2 2.5-3 4.5-3 8h-8c0-3.5-1-5.5-3-8z"/>',
+  '볼구':'<circle cx="20" cy="17" r="11"/><path d="M16 28v4h8v-4M17 35h6"/>',
+  'PAR':'<path d="M7 9h26l-7 16H14z"/><path d="M16 25v6h8v-6M18 34h4"/>',
+  'MR':'<path d="M11 10h18l-5 13h-8z"/><path d="M17 23v7M23 23v7"/>',
+  '촛대구':'<path d="M20 6c5 7 7 11 7 15a7 7 0 0 1-14 0c0-4 2-8 7-15z"/><path d="M16 29v4h8v-4"/>',
+  '미니크립톤':'<circle cx="20" cy="18" r="7"/><path d="M17 25v5h6v-5"/>',
+  '인지구':'<circle cx="20" cy="17" r="5"/><path d="M18 22v8h4v-8"/>',
+  '스틱':'<path d="M14 8h12v20H14zM16 28v5h8v-5"/>',
+  '매장램프':'<path d="M12 7h16v6l3 3v10H9V16l3-3zM16 26v5h8v-5"/>',
+  'T5':'<rect x="4" y="17.5" width="32" height="4" rx="2"/><path d="M2 19.5h2M36 19.5h2"/>',
+  'T8':'<rect x="4" y="16.5" width="32" height="6" rx="3"/><path d="M2 19.5h2M36 19.5h2"/>',
+  'T10':'<rect x="4" y="15.5" width="32" height="8" rx="4"/><path d="M2 19.5h2M36 19.5h2"/>',
+  'FL':'<rect x="4" y="16.5" width="32" height="6" rx="3"/><path d="M2 19.5h2M36 19.5h2"/>',
+  '트랙등':'<path d="M4 9h32M12 9v6M28 9v6"/><path d="M8 15h8l2 12H6zM24 15h8l2 12H22z"/>',
+  'CFL':'<path d="M14 6v16M20 6v16M26 6v16M12 22h16v4H12zM16 26v6h8v-6"/>',
+  'FPL':'<path d="M15 5v22M25 5v22M15 5h10M12 27h16v6H12z"/>',
+  '백열램프':'<path d="M14 30h12M15 34h10M13 20a9 9 0 1 1 14 0c-2 2.5-3 4.5-3 8h-8c0-3.5-1-5.5-3-8z"/><path d="M18 22l2-6 2 6"/>',
+  '일자/십자등':'<rect x="4" y="17" width="32" height="6" rx="1"/><rect x="17" y="4" width="6" height="32" rx="1"/>',
+  'D/L':'<ellipse cx="20" cy="15" rx="14" ry="4"/><path d="M8 17l4 8h16l4-8M14 29l-2 5M20 29v6M26 29l2 5"/>',
+  '센서/직부':'<circle cx="20" cy="20" r="13"/><circle cx="20" cy="20" r="4"/><path d="M30 8l3-3M33 11l3-1"/>',
+  '평판':'<rect x="5" y="9" width="30" height="22" rx="1"/><rect x="9" y="13" width="22" height="14"/>',
+  '매입평판':'<path d="M3 11h34"/><rect x="7" y="11" width="26" height="18"/><path d="M11 15h18v10H11z"/>',
+  '주차장등':'<rect x="3" y="15" width="34" height="8" rx="2"/><path d="M8 23v3M32 23v3M7 30h26"/>',
+  '방수방습등':'<rect x="3" y="14" width="34" height="11" rx="5.5"/><path d="M14 30c0 2 2 3 3 3s3-1 3-3c0-2-3-5-3-5s-3 3-3 5z"/>',
+  '투광등':'<rect x="7" y="8" width="26" height="18" rx="2"/><path d="M11 12h18v10H11zM20 26v5M13 33h14"/>',
+  '공장등':'<path d="M20 4v8M10 12h20l7 16H3z"/><path d="M13 32l-2 4M20 32v4M27 32l2 4"/>',
+  '주거등':'<rect x="6" y="8" width="28" height="24" rx="3"/><rect x="11" y="13" width="18" height="14" rx="2"/>',
+  '리폼모듈':'<rect x="5" y="14" width="30" height="12" rx="1"/><circle cx="11" cy="20" r="1.5"/><circle cx="17" cy="20" r="1.5"/><circle cx="23" cy="20" r="1.5"/><circle cx="29" cy="20" r="1.5"/>',
+  '랜턴':'<path d="M15 6h10M14 10h12v20H14zM12 30h16v4H12zM20 6V3"/>',
+  '작업등':'<path d="M20 4v6M14 10h12l3 18H11zM15 32h10"/>',
+  '스탠드':'<path d="M12 6h14l-4 10h-8zM18 16v16M10 34h16"/>',
+  '실링팬':'<circle cx="20" cy="20" r="3"/><path d="M20 4v4M20 17C14 15 6 14 4 16M23 20c4 3 7 9 6 12M17 20c-3 4-9 7-12 6"/>',
+  '센서라이트':'<rect x="9" y="10" width="22" height="20" rx="3"/><circle cx="20" cy="20" r="4"/><path d="M33 13c2 2 2 12 0 14"/>',
+  '장갑':'<path d="M11 34V16c0-2 3-2 3 0v-8c0-2 3-2 3 0v-2c0-2 3-2 3 0v2c0-2 3-2 3 0v8l3-3c2-2 4 0 3 2l-6 9v10z"/>',
+  '포충기':'<rect x="9" y="7" width="22" height="26" rx="3"/><path d="M13 12h14M13 17h14M13 22h14M13 27h14"/>',
+  '파티라이트':'<circle cx="20" cy="22" r="10"/><path d="M20 12V5M12 15l-4-4M28 15l4-4M14 22h12M20 16v12"/>',
+  '마트':'<path d="M5 8h4l4 18h18l3-12H11"/><circle cx="15" cy="31" r="2"/><circle cx="28" cy="31" r="2"/>',
+  '유통':'<rect x="4" y="12" width="20" height="16"/><path d="M24 17h7l5 6v5H24"/><circle cx="11" cy="30" r="2.5"/><circle cx="30" cy="30" r="2.5"/>'
+};
+function subIconSvg(sub){
+  var p=SUB_ICON_P[sub]||'<path d="M14 30h12M15 34h10M13 20a9 9 0 1 1 14 0c-2 2.5-3 4.5-3 8h-8c0-3.5-1-5.5-3-8z"/>';
+  return '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">'+p+'</svg>';
+}
+function renderIconGrid(subs, showAll){
+  var grid=document.getElementById('iconGrid'); if(!grid) return;
+  grid.innerHTML='';
+  function tile(label, n, on, svg, fn){
+    var b=document.createElement('button');
+    b.className='itile'+(on?' on':'');
+    b.title=label;
+    b.innerHTML=svg+'<span class="nm">'+label+(n!=null?'<small>'+n+'</small>':'')+'</span>';
+    b.onclick=fn; grid.appendChild(b);
+  }
+  var total=0;
+  var counts=subs.map(function(sub){
+    var n=((cats[activeCat]||{})[sub]||[]).filter(function(g){ return !isHidden(g); }).length;
+    total+=n; return n;
+  });
+  if(showAll){
+    tile('전체', total, activeSub===null, '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/><rect x="22" y="6" width="12" height="12"/><rect x="6" y="22" width="12" height="12"/><rect x="22" y="22" width="12" height="12"/></svg>',
+      function(){ activeSub=null; renderSubs(); renderLeft(null); });
+  }
+  subs.forEach(function(sub,i){
+    if(!counts[i]) return;
+    tile(sub, counts[i], activeSub===sub, subIconSvg(sub), function(){ activeSub=sub; renderSubs(); renderLeft(null); });
+  });
+}
 // ── 대분류 ──
 function renderCats(){
   var bar=document.getElementById('catBar'); bar.innerHTML='';
@@ -1842,6 +1931,13 @@ function renderCats(){
       bar.appendChild(btn);
     });
   }
+  var vt=document.createElement('div'); vt.className='vtog'; vt.setAttribute('role','group'); vt.setAttribute('aria-label','보기 방식');
+  [['list','☰','목록'],['icon','▦','아이콘']].forEach(function(p){
+    var b=document.createElement('button'); b.className=(viewMode===p[0]?'on':''); b.innerHTML=p[1]+'<span class="vt-t"> '+p[2]+'</span>';
+    b.title=p[0]==='icon'?'아이콘으로 보기':'기존 목록으로 보기';
+    b.onclick=function(){ setViewMode(p[0]); }; vt.appendChild(b);
+  });
+  bar.appendChild(vt);
 }
 function selCat(cat){
   activeCat=cat; activeSub=null;
@@ -1864,7 +1960,17 @@ function selLedGrp(grp){
 // ── 중분류 ──
 function renderSubs(){
   var wrap=document.getElementById('subWrap'), bar=document.getElementById('subBar');
-  if(!activeCat){ wrap.classList.remove('show'); return; }
+  var igrid=document.getElementById('iconGrid');
+  if(!activeCat){ wrap.classList.remove('show'); if(igrid) igrid.classList.remove('show'); return; }
+  if(viewMode==='icon' && igrid){
+    wrap.classList.remove('show'); igrid.classList.add('show');
+    var _subs=Object.keys(cats[activeCat]||{});
+    var _gf=activeCat==='LED' && activeLedGrp && activeLedGrp!=='all';
+    if(_gf){ var _gs=LED_GROUPS[activeLedGrp]||[]; _subs=_subs.filter(function(s){ return _gs.indexOf(s)>=0; }); }
+    renderIconGrid(_subs, true);
+    return;
+  }
+  if(igrid) igrid.classList.remove('show');
   wrap.classList.add('show'); bar.innerHTML='';
   // LED + 그룹필터 적용
   var filteredSubs=Object.keys(cats[activeCat]||{});
