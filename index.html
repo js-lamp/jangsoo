@@ -5772,6 +5772,11 @@ function parseOrderItems(text){
     .replace(/(?<![\d"]\s?)인찌(?!구)/g, '인지구');
   // 박스를 "B"로 줄여 쓴 수량: 줄 끝의 "3B", "1B /" → 3박스, 1박스
   //  (줄 중간의 "14B·17B·26B"는 촛대구·크립톤 소켓 규격이라 건드리지 않는다)
+  // AI·번역기가 덧붙인 안내 문장("복사(Ctrl+C)하여 … 붙여넣기 하시면 됩니다", "언제든 올려주세요")은 지운다
+  //  (줄 수는 그대로 둬야 원본 줄 번호가 안 어긋난다. 이 문장이 마지막 품목 줄에 붙어 수량이 1로 바뀌었었다)
+  text = String(text||'').split('\n').map(function(ln){
+    return /Ctrl\s*\+\s*[CV]|붙여\s*넣기|하시면\s*됩니다|올려\s*주세요|말씀해\s*주세요|변환할\s*서류|도움이\s*되셨|필요하시면\s*언제든/i.test(ln) ? '' : ln;
+  }).join('\n');
   text = String(text||'').split('\n').map(function(ln){
     return ln.replace(/(^|[\s\/,])(\d{1,4})\s*[Bb](?=\s*\/?\s*$)/, function(m, pre, n){
       if(/^(12|14|17|22|26)$/.test(n) && /촛대|크립톤|인지|소켓|베이스/.test(ln)) return m;
