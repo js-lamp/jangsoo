@@ -648,6 +648,27 @@ button.sb .sb-s{font-size:.8em;opacity:.85}
   border:1px solid var(--bdr);border-radius:8px;outline:none;resize:none;color:var(--ink)}
 .notice-save-btn{padding:12px;background:var(--A);color:#fff;border:none;border-radius:8px;
   font-size:13px;font-weight:700;font-family:'Noto Sans KR',sans-serif;cursor:pointer}
+
+/* 폰: 위쪽 버튼을 ⚙️ 설정 하나로, 탭 줄은 화면 아래 고정 */
+#gearMenu{display:none;position:absolute;top:52px;right:44px;z-index:500;background:#fff;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.25);min-width:215px;overflow:hidden;font-family:'Noto Sans KR',sans-serif}
+#gearMenu.on{display:block}
+#gearMenu .gm-r{display:flex;align-items:center;gap:8px;padding:12px 14px;font-size:13.5px;color:#222;border-bottom:1px solid #eee;cursor:pointer;white-space:nowrap}
+#gearMenu .gm-r:last-child{border-bottom:none}
+#gearMenu .gm-r:active{background:#F3F1EC}
+#gearMenu .gm-fs{display:flex;gap:6px;margin-left:auto}
+#gearMenu .gm-fs button{border:1px solid #ccc;background:#fff;border-radius:6px;padding:3px 10px;font-weight:700;font-size:13px;cursor:pointer;color:#222}
+@media(max-width:600px){
+  .hd{position:relative}
+  .hd .hd-fs,#admBtn,#helpBtn,.admin-fab{display:none!important}
+  .hd-gear-m{display:flex!important}
+  .tabs{order:99;border-bottom:none;border-top:1px solid var(--bdr);box-shadow:0 -2px 8px rgba(0,0,0,.06);padding-bottom:env(safe-area-inset-bottom)}
+  .tb{display:flex;flex-direction:column;align-items:center;gap:1px;padding:7px 2px 6px;font-size:10.5px;border-bottom:none;border-top:2px solid transparent}
+  .tb.on{border-top-color:var(--A)}
+  .tb .tbi{font-size:19px;line-height:1.1}
+  .tb[data-tip]:hover::after,.tb[data-tip]:hover::before{display:none!important}
+}
+#admMod .adm-days{font-size:9.5px;font-weight:500;color:var(--ink3);white-space:nowrap}
+@media(max-width:600px){#admMod .adm-days{line-height:1.25}#admMod .adm-dsep{display:none}#admMod .adm-ddate{display:block}}
 </style>
 </head>
 <body>
@@ -663,11 +684,11 @@ button.sb .sb-s{font-size:.8em;opacity:.85}
     <div id="mgrHdPhone" style="font-size:10px;color:rgba(255,255,255,.6)"></div>
   </div>
   <button class="hd-mgr-m" onclick="openMgrModal()" title="담당자 설정" style="display:none;flex-direction:column;align-items:center;background:none;border:none;color:#fff;font-size:18px;cursor:pointer;padding:0 4px;line-height:1.1;font-family:'Noto Sans KR',sans-serif">👤<span style="font-size:9.5px;color:rgba(255,255,255,.7)">담당자</span></button>
-  <button onclick="changeFontSize(-1)" style="background:none;border:none;color:rgba(255,255,255,.7);font-size:14px;cursor:pointer;padding:2px 5px;display:flex;flex-direction:column;align-items:center;gap:1px" title="글자 작게">
+  <button class="hd-fs" onclick="changeFontSize(-1)" style="background:none;border:none;color:rgba(255,255,255,.7);font-size:14px;cursor:pointer;padding:2px 5px;display:flex;flex-direction:column;align-items:center;gap:1px" title="글자 작게">
     <span style="font-size:13px;font-weight:700">A-</span>
     <span style="font-size:7px;opacity:.7">작게</span>
   </button>
-  <button onclick="changeFontSize(1)" style="background:none;border:none;color:rgba(255,255,255,.7);font-size:14px;cursor:pointer;padding:2px 5px;display:flex;flex-direction:column;align-items:center;gap:1px" title="글자 크게">
+  <button class="hd-fs" onclick="changeFontSize(1)" style="background:none;border:none;color:rgba(255,255,255,.7);font-size:14px;cursor:pointer;padding:2px 5px;display:flex;flex-direction:column;align-items:center;gap:1px" title="글자 크게">
     <span style="font-size:16px;font-weight:700">A+</span>
     <span style="font-size:7px;opacity:.7">크게</span>
   </button>
@@ -679,6 +700,17 @@ button.sb .sb-s{font-size:.8em;opacity:.85}
     <span>❓</span>
     <span style="font-size:8px;opacity:.8">설명서</span>
   </button>
+  <button class="hd-gear-m" onclick="toggleGearMenu(event)" title="설정" style="display:none;background:none;border:none;color:rgba(255,255,255,.75);cursor:pointer;padding:2px 6px;flex-direction:column;align-items:center;gap:1px;font-family:'Noto Sans KR',sans-serif">
+    <span style="font-size:19px;line-height:1.1">⚙️</span>
+    <span style="font-size:8px;opacity:.8">설정</span>
+  </button>
+  <div id="gearMenu" onclick="event.stopPropagation()">
+    <div class="gm-r">🔤 글자 크기<span class="gm-fs"><button onclick="changeFontSize(-1)">A-</button><button onclick="changeFontSize(1)">A+</button></span></div>
+    <div class="gm-r" onclick="closeGearMenu();openAdmMod()">📊 관리자체크</div>
+    <div class="gm-r" onclick="closeGearMenu();openHelp()">❓ 설명서</div>
+    <div class="gm-r" onclick="closeGearMenu();openMgrModal()">👤 담당자 변경</div>
+    <div class="gm-r" onclick="closeGearMenu();openAdmin()">🔧 관리자 (품목)</div>
+  </div>
   <div class="hd-cart" onclick="goTab('cart')" style="display:flex;flex-direction:column;align-items:center;gap:1px">
     <div style="position:relative">
       <span style="font-size:20px">🛒</span>
@@ -690,11 +722,11 @@ button.sb .sb-s{font-size:.8em;opacity:.85}
 
 <!-- 탭바 -->
 <div class="tabs">
-  <button class="tb on" id="tb-order" data-tip="품목을 골라 수량을 담는 곳" onclick="goTab('order',this)">📦 품목선택</button>
-  <button class="tb" id="tb-notice" data-tip="공지사항 확인" onclick="goTab('notice',this)">📢 공지<span id="noticeTabBadge" style="display:none;background:var(--R);color:#fff;font-size:9px;padding:1px 4px;border-radius:7px;margin-left:3px;font-weight:700">N</span></button>
-  <button class="tb" id="tb-fav" data-tip="자주 쓰는 품목 모아보기 (★ 눌러 등록)" onclick="goTab('fav',this)">⭐ 즐겨찾기</button>
-  <button class="tb" id="tb-cart" data-tip="담은 품목 확인 → 발주서 전송·명세서·엑셀" onclick="goTab('cart',this)">🛒 발주목록</button>
-  <button class="tb" id="tb-bc" data-tip="바코드 스캔·13자리 입력으로 빠른 발주" onclick="goTab('bc',this)">📋 바코드</button>
+  <button class="tb on" id="tb-order" data-tip="품목을 골라 수량을 담는 곳" onclick="goTab('order',this)"><span class="tbi">📦</span> <span class="tbn">품목선택</span></button>
+  <button class="tb" id="tb-notice" data-tip="공지사항 확인" onclick="goTab('notice',this)"><span class="tbi">📢</span> <span class="tbn">공지</span><span id="noticeTabBadge" style="display:none;background:var(--R);color:#fff;font-size:9px;padding:1px 4px;border-radius:7px;margin-left:3px;font-weight:700">N</span></button>
+  <button class="tb" id="tb-fav" data-tip="자주 쓰는 품목 모아보기 (★ 눌러 등록)" onclick="goTab('fav',this)"><span class="tbi">⭐</span> <span class="tbn">즐겨찾기</span></button>
+  <button class="tb" id="tb-cart" data-tip="담은 품목 확인 → 발주서 전송·명세서·엑셀" onclick="goTab('cart',this)"><span class="tbi">🛒</span> <span class="tbn">발주목록</span></button>
+  <button class="tb" id="tb-bc" data-tip="바코드 스캔·13자리 입력으로 빠른 발주" onclick="goTab('bc',this)"><span class="tbi">📋</span> <span class="tbn">바코드</span></button>
 </div>
 
 <!-- ── 품목선택 패널 ── -->
@@ -9337,6 +9369,7 @@ function admRows(){
         cat:g.cat, sub:g.sub, gname:g.name, code:v.code, ct:v.ct, ename:v.ename,
         qty:(sd && typeof sd.s === 'number') ? sd.s : null,
         rate:(sd && sd.r !== null && sd.r !== undefined) ? sd.r : null,
+        proper:(sd && sd.p > 0) ? sd.p : 0,
         box:(typeof QTY_MAP !== 'undefined' && QTY_MAP[v.code]) ? QTY_MAP[v.code] : 1,
         cont:(typeof CONTAINERS !== 'undefined' && CONTAINERS[v.code]) ? CONTAINERS[v.code] : admStockIncoming(sd),
         disc: admIsDisc(v.code, sd)
@@ -9344,6 +9377,11 @@ function admRows(){
     });
   });
   return rows;
+}
+// 관리자체크 품명 = 적정재고표(ERP) 품명. 표에 품명이 없으면 앱의 ERP 품명
+function admErpName(r){
+  var st = (typeof STOCK !== 'undefined' && STOCK[r.code]) || null;
+  return (st && st.n) || r.ename || r.gname || '';
 }
 var ADM_SORTS = [['rate','재고율 낮은순'],['rateD','재고율 높은순'],['qty','재고수량 적은순'],['name','품명순']];
 function admBuildFilters(){
@@ -9512,6 +9550,31 @@ function admBcRemove(bc){
 }
 
 // 재고율 표기 (999% 넘으면 잘라서 표시)
+// ── 재고 일수: 적정재고량 = 한 달(근무일 20일) 판매량으로 보고 계산 ──
+var ADM_WORKDAYS_PER_MONTH = 20;
+function admStockBaseDate(){
+  var t = (document.getElementById('stockStatus')||{}).textContent || '';
+  var m = t.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/), now = new Date();
+  if(!m) return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  var d = new Date(now.getFullYear(), +m[1]-1, +m[2]);
+  if(d - now > 60*86400000) d.setFullYear(d.getFullYear()-1);   // 1월에 12월 재고표를 볼 때
+  return d;
+}
+function admAddWorkdays(d, n){
+  var x = new Date(d.getTime());
+  while(n > 0){ x.setDate(x.getDate()+1); var w = x.getDay(); if(w !== 0 && w !== 6) n--; }
+  return x;
+}
+// {days, txt, date} — 재고 일수(근무일)와 소진 예상일
+function admDays(r){
+  if(r.qty === null || !(r.proper > 0)) return null;
+  var days = r.qty / r.proper * ADM_WORKDAYS_PER_MONTH;
+  if(r.qty <= 0) return {days:0, txt:'0일', date:'품절'};
+  if(days >= 100) return {days:days, txt:'100일+', date:''};
+  var dt = admAddWorkdays(admStockBaseDate(), Math.floor(days));
+  return {days:days, txt:(days < 10 ? (Math.floor(days*10)/10) : Math.floor(days)) + '일',
+          date:(dt.getMonth()+1) + '/' + dt.getDate() + ' 소진'};
+}
 function admRateTxt(r){
   if(r === null || r === undefined) return '-';
   return r > 999 ? '999+%' : r + '%';
@@ -9553,13 +9616,13 @@ function admFiltered(){
     if(sub && r.sub !== sub) return false;
     if(lowOnly && !(r.rate !== null && r.rate < ADM_LOW)) return false;
     if(q){
-      var hay = (r.gname+' '+r.code+' '+(r.ename||'')+' '+r.sub).toLowerCase();
+      var hay = (r.gname+' '+r.code+' '+(r.ename||'')+' '+admErpName(r)+' '+r.sub).toLowerCase();
       if(hay.indexOf(q) < 0) return false;
     }
     return true;
   });
   rows.sort(function(a,b){
-    if(sort === 'name') return a.gname.localeCompare(b.gname);
+    if(sort === 'name') return admErpName(a).localeCompare(admErpName(b));
     if(sort === 'qty')  return (a.qty===null?1e9:a.qty) - (b.qty===null?1e9:b.qty);
     var ar = a.rate===null?1e9:a.rate, br = b.rate===null?1e9:b.rate;
     return sort === 'rateD' ? br-ar : ar-br;
@@ -9595,7 +9658,7 @@ function admRender(){
     + '<div class="c-code">코드</div>'
     + '<div class="c-nm">품명</div>'
     + '<div class="c-qty">재고</div>'
-    + '<div class="c-rate">재고율</div>'
+    + '<div class="c-rate">재고율·일수</div>'
     + '<div class="c-in">입고 예정</div></div>';
   rows.forEach(function(r, i){
     var stripe = (i%2===1) ? '#FAFAFA' : '#fff';
@@ -9608,18 +9671,19 @@ function admRender(){
         + '<span style="color:var(--ink3);font-size:10px"> '+(nx.total?nx.total.toLocaleString()+'개':'')+(nx.n>1?' 외 '+(nx.n-1)+'건':'')+'</span>'
       : (isLow ? '<span style="color:#DC2626;font-weight:700">예정 없음</span>' : '<span style="color:var(--ink3)">-</span>');
     var boxTxt = (r.qty !== null && r.box > 1) ? '<div style="font-size:9px;color:var(--ink3)">'+Math.floor(r.qty/r.box).toLocaleString()+'박스</div>' : '';
-    var nmFull = r.gname + (r.ct && r.ct!=='-' ? ' '+(ctL[r.ct]||r.ct) : '');
+    var nmFull = admErpName(r);
     h += '<div class="adm-row" style="background:'+bg+'">'
       + '<div class="c-no">'+(i+1)+'</div>'
       + '<div class="c-code">'+r.code+'</div>'
-      + '<div class="c-nm" title="'+nmFull.replace(/"/g,'&quot;')+'">'+r.gname
-        + (r.ct && r.ct!=='-' ? ' <span style="font-size:10px;color:var(--ink3);font-weight:500">'+(ctL[r.ct]||r.ct)+'</span>' : '')
+      + '<div class="c-nm" title="'+nmFull.replace(/"/g,'&quot;')+'">'+nmFull.replace(/</g,'&lt;')
         + (r.disc ? ' <span style="font-size:9px;background:#6B7280;color:#fff;border-radius:3px;padding:1px 4px;font-weight:700">단종</span>' : '')
         + '<div class="adm-sub" style="font-size:10px;color:var(--ink3);font-weight:400">'+r.cat+' · '+r.sub
         + ' <button onclick="admToggleDisc(\''+r.code+'\', event)" title="'+(r.disc?'단종 해제':'단종으로 표시하고 숨기기')+'" style="margin-left:4px;font-size:9.5px;padding:0 5px;border:1px solid var(--bdr);background:#fff;border-radius:4px;color:'+(r.disc?'#059669':'#6B7280')+';cursor:pointer;font-family:inherit">'+(r.disc?'단종 해제':'단종 체크')+'</button>'
         + '</div></div>'
       + '<div class="c-qty">'+(r.qty!==null?r.qty.toLocaleString():'<span style="color:var(--ink3);font-size:11px">정보없음</span>')+boxTxt+'</div>'
-      + '<div class="c-rate" style="color:'+admRateColor(r.rate)+'">'+admRateTxt(r.rate)+'</div>'
+      + '<div class="c-rate" style="color:'+admRateColor(r.rate)+'">'+admRateTxt(r.rate)
+        + (function(){ var dd = admDays(r); return dd ? '<div class="adm-days">'+dd.txt+(dd.date?'<span class="adm-dsep"> · </span><span class="adm-ddate">'+dd.date+'</span>':'')+'</div>' : ''; })()
+        + '</div>'
       + '<div class="c-in">'+inTxt+'</div>'
       + '</div>';
   });
@@ -9629,11 +9693,13 @@ function admCopy(){
   var rows = admFiltered();
   var t = rows.map(function(r){
     var nx = admNextIn(r.cont);
-    return [r.gname+(r.ct&&r.ct!=='-'?' '+r.ct:''), r.code,
+    var dd = admDays(r);
+    return [admErpName(r), r.code,
             (r.qty!==null?r.qty:'-'), (r.rate!==null?r.rate+'%':'-'),
+            (dd?dd.txt:'-'), (dd&&dd.date?dd.date:'-'),
             (nx?nx.txt+(nx.total?' '+nx.total+'개':''):'-')].join('\t');
   }).join('\n');
-  copyToClipboard('품명\t코드\t재고\t재고율\t입고예정\n'+t);
+  copyToClipboard('품명\t코드\t재고\t재고율\t재고일수(근무일)\t소진예상\t입고예정\n'+t);
   showToast('✓ '+rows.length+'줄 복사됨 (엑셀에 붙여넣기)');
 }
 document.getElementById('admMod').addEventListener('click', function(e){ if(e.target === this) closeAdmMod(); });
@@ -10138,7 +10204,7 @@ function loadStockFromSheet() {
 // 재고표에서 머리글 이름으로 열 위치를 찾는다.
 // (예전엔 17열=당일재고, 9열=적정재고로 고정 → 실제 ERP 파일은 BD열·AS열이라 엉뚱한 값이 읽혔다)
 function stockFindCols(data){
-  var cols = { code:-1, stock:-1, proper:-1, proper2:-1, eta:-1, hdr:-1, date:'' };
+  var cols = { code:-1, stock:-1, proper:-1, proper2:-1, eta:-1, hdr:-1, date:'', name:-1 };
   var clean = function(v){ return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); };
   for(var i = 0; i < Math.min(data.length, 10); i++){
     var row = data[i] || [];
@@ -10157,6 +10223,7 @@ function stockFindCols(data){
         else if(cols.proper2 < 0 && j !== cols.proper) cols.proper2 = j;   // 판매계획 기준 (보조)
       }
       if(/입고\s*일정|입고\s*예정/.test(c) && cols.eta < 0) cols.eta = j;
+      if(/^(품\s*명|품\s*목\s*명|품\s*목)$/.test(c) && cols.name < 0) cols.name = j;   // 적정재고표 품명(ERP 품명)
     }
   }
   return cols;
@@ -10264,7 +10331,9 @@ function parseStockArray(data) {
 
     // ERP 재고표 "구분" 열이 불용/단종이면 단종 표시
     var disc = (gubunCol >= 0 && /단종|불용/.test(String(row[gubunCol]||'')));
+    var nm = (fc.name >= 0 && row[fc.name] != null) ? String(row[fc.name]).replace(/\s+/g,' ').trim() : '';
     result[code] = {s:s, p:proper, r:r, w:Object.keys(weeks).length>0?weeks:null, eta:etaDate||null, d:disc?1:0};
+    if(nm) result[code].n = nm;
   }
   console.log('재고파싱 완료: '+Object.keys(result).length+'개');
   return result;
@@ -11570,6 +11639,12 @@ function invCapture(el) {
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
+</script>
+<script>
+// 폰 ⚙️ 설정 메뉴
+function toggleGearMenu(e){ if(e) e.stopPropagation(); var m=document.getElementById('gearMenu'); if(m) m.classList.toggle('on'); }
+function closeGearMenu(){ var m=document.getElementById('gearMenu'); if(m) m.classList.remove('on'); }
+document.addEventListener('click', closeGearMenu);
 </script>
 </body>
 </html>
