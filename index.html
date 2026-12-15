@@ -3987,6 +3987,10 @@ function poNorm(s){
 var PO_BULB_NOUN_RE = /볼\s*전구(?!\s*색)|할로겐\s*전구(?!\s*색)|LED\s*전구(?!\s*색)|전구\s*벌브|크립톤\s*전구(?!\s*색)/gi;
 function poExtractCt(line){
   var t = String(line||'').replace(PO_BULB_NOUN_RE, ' ');
+  // "롱전구/숏전구"는 품목명(롱·숏 볼구). 다른 색 표기(주광·주 등)가 같이 있으면 그 색이 우선
+  //  (색 표기가 없으면 예전처럼 전구색으로 본다)
+  var tLS = t.replace(/(?:롱|숏)\s*전구(?!\s*색)/g, ' ');
+  if(tLS !== t && /주광|주백|\d{4}\s*K|(?:^|[\s(\[])[주전](?=$|[\s\-–—\/)\]])/i.test(tLS)) t = tLS;
   // 1) "전구색/주백색/주광색"처럼 색까지 붙여 쓴 표기가 있으면 그게 정답.
   //    ("LED 할로겐 전구 MR16 5W 등기구 주광색"이 전구로 잡히던 문제)
   var m = t.match(/(전구|주백|주광)\s*색/);
@@ -4919,7 +4923,7 @@ function poApplySynonyms(s){
   // 주차장등 AC/DC — 버전(R)으로 구분 (AC·DC를 적었으면 그대로 따른다)
   //   60W R3 = DC, 60W R4 = AC / 40W(표기 없음) = DC, 40W R1 = AC
   if(/주차장등/.test(r) && !/\b(AC|DC)\b/i.test(r)){
-    var pkW = (r.match(/(\d+)\s*W\b/i) || [])[1];
+    var pkW = (r.match(/(\d+)\s*W\b/i) || r.match(/(?:^|\s)(40|60|80)(?=\s|$)/) || [])[1];   // "주차장등 60 R3"처럼 W 없이 쓴 와트
     var pkR = (r.match(/(?:^|[\s\-(])[Rr]\s*-?\s*(\d)(?![\d])/) || [])[1];
     if(pkW === '60' && pkR === '3') r += ' DC';
     else if(pkW === '60' && pkR === '4') r += ' AC';
@@ -5797,6 +5801,37 @@ function poMergeBlocks(text){
 }
 
 // 텍스트를 파싱해서 품목 배열 반환 (미리보기/변환 공용)
+// ── W 없이 쓴 와트: "롱전구 15 주 10개" → 15W ──
+//  · 그 줄에 W 표기가 없고, 숫자가 따로 떨어져 있고(앞뒤 공백), 품목표에 있는 와트일 때만
+//  · 줄의 마지막 숫자는 수량일 수 있어 바꾸지 않음 (뒤에 개·박스 같은 수량이 따로 있을 때만 앞 숫자를 와트로 봄)
+//  · FL·FPL·EL·형광등·직관처럼 숫자가 규격인 품목은 기존 규칙 그대로
+var _poWattSet = null;
+function poWattSet(){
+  if(_poWattSet) return _poWattSet;
+  _poWattSet = {};
+  try { G.forEach(function(g){
+    (g.name + ' ' + g.variants.map(function(v){ return v.ename; }).join(' ')).replace(/(\d+(?:\.\d+)?)\s*W\b/gi, function(m, n){ _poWattSet[n] = 1; return m; });
+  }); } catch(e){}
+  return _poWattSet;
+}
+function poBareWatt(ln){
+  if(/\d\s*W\b/i.test(ln)) return ln;
+  if(/(^|[^A-Za-z])(FL|FHF|FPL|EL|EFTR|CFL)(?![A-Za-z])|형광|직관|PL\s*\d/i.test(ln)) return ln;
+  var nums = [], re = /(^|\s)(\d{1,3}(?:\.\d)?)(?=\s|$)/g, m;
+  while((m = re.exec(ln))) nums.push({n:m[2], at:m.index + m[1].length});
+  if(!nums.length) return ln;
+  var hasQtyUnit = /\d\s*(개|박스|박|box|B|EA|ea|P|p)(?![A-Za-z가-힣])/.test(ln);
+  var ws = poWattSet(), out = ln;
+  for(var i = nums.length - 1; i >= 0; i--){
+    var x = nums[i];
+    if(i === nums.length - 1 && !hasQtyUnit) continue;   // 마지막 숫자 = 수량
+    if(!ws[x.n]) continue;
+    out = out.slice(0, x.at) + x.n + 'W' + out.slice(x.at + x.n.length);
+    break;                                               // 와트는 한 줄에 하나
+  }
+  return out;
+}
+
 function parseOrderItems(text){
   // 인지구 표기: 인찌구·인치구·인지 전구·인찌 램프 → 인지구 (ERP 품명)
   //  "6인치/6인찌"처럼 숫자 뒤에 붙은 건 다운라이트 크기라 건드리지 않는다
@@ -5814,6 +5849,7 @@ function parseOrderItems(text){
     if(/PAR|파\s*(?:20|30|38)/i.test(ln)){
       ln = ln.replace(/(^|[\s(\[\/,])집(?=$|[\s)\]\/,\-])/g, '$1집중').replace(/(^|[\s(\[\/,])확(?=$|[\s)\]\/,\-])/g, '$1확산');
     }
+    ln = poBareWatt(ln);
     return ln.replace(/[ \t]{2,}/g, ' ');
   }).join('\n');
   // 박스를 "B"로 줄여 쓴 수량: 줄 끝의 "3B", "1B /" → 3박스, 1박스
