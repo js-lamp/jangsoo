@@ -4513,7 +4513,17 @@ function ambigRemember(line, gName){
   fetch(SHEET_CSV, { method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=utf-8'},
     body: JSON.stringify({action:'addKeywords', gName:gName, keywords:[key]}) }).catch(function(e){});
 }
+// 본체색(흑색/백색)이 발주와 반대인 품목으로는 학습 키워드가 끌고 가지 않게
+//  예) "사각투광등+50W" → 사각투광등 50W 백색 으로 학습돼 있어도, 발주에 "흑색"이 있으면 무시
+function kwBodyColorConflict(gName, line){
+  var BLK = /흑색|검정|블랙|black/i, WHT = /백색|화이트|white/i;
+  var g = String(gName||''), l = String(line||'');
+  if(WHT.test(g) && !BLK.test(g) && BLK.test(l) && !WHT.test(l)) return true;
+  if(BLK.test(g) && !WHT.test(g) && WHT.test(l) && !BLK.test(l)) return true;
+  return false;
+}
 function userKwScore(gName, line){
+  if(kwBodyColorConflict(gName, line)) return 0;
   var entries = (USER_KW[gName] || []).filter(function(e){ return Array.isArray(e) || !/^[=^]/.test(String(e)); });
   if(!entries || !entries.length) return 0;
   var nLine = poNorm(line);
