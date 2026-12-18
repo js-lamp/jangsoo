@@ -669,6 +669,12 @@ button.sb .sb-s{font-size:.8em;opacity:.85}
 }
 #admMod .adm-days{font-size:9.5px;font-weight:500;color:var(--ink3);white-space:nowrap}
 @media(max-width:600px){#admMod .adm-days{line-height:1.25}#admMod .adm-dsep{display:none}#admMod .adm-ddate{display:block}}
+
+/* 본체(테) 색상 표시: 흑색·백색 글자를 색 칩으로 */
+.bc-chip{display:inline-block;padding:0 4px;margin:0 1px;border-radius:3px;font-weight:700;line-height:1.35;font-size:.92em;vertical-align:baseline}
+.bc-chip.blk{background:#1A1A1A;color:#fff}
+.bc-chip.wht{background:#fff;color:#333;border:1px solid #BDBDBD;box-shadow:inset 0 0 0 1px #F3F3F3}
+@media print{.bc-chip{border:1px solid #999}}
 </style>
 </head>
 <body>
@@ -11711,6 +11717,57 @@ function invCapture(el) {
 function toggleGearMenu(e){ if(e) e.stopPropagation(); var m=document.getElementById('gearMenu'); if(m) m.classList.toggle('on'); }
 function closeGearMenu(){ var m=document.getElementById('gearMenu'); if(m) m.classList.remove('on'); }
 document.addEventListener('click', closeGearMenu);
+</script>
+<script>
+// ── 본체(테) 색상 표시: 화면에 보이는 "흑색"·"백색"을 색 칩으로 감싼다 (데이터·복사 내용은 그대로) ──
+(function(){
+  var RE = /(흑색|백색)/g, SKIP = {SCRIPT:1, STYLE:1, TEXTAREA:1, INPUT:1, SELECT:1, OPTION:1, NOSCRIPT:1};
+  function skipEl(el){
+    for(var e = el; e && e !== document.body; e = e.parentNode){
+      if(e.nodeType !== 1) continue;
+      if(SKIP[e.tagName] || e.isContentEditable || (e.classList && e.classList.contains('bc-chip'))) return true;
+    }
+    return false;
+  }
+  function wrapText(tn){
+    var t = tn.nodeValue; if(!t || t.indexOf('흑색') < 0 && t.indexOf('백색') < 0) return;
+    if(!tn.parentNode || skipEl(tn.parentNode)) return;
+    var frag = document.createDocumentFragment(), last = 0, m; RE.lastIndex = 0;
+    while((m = RE.exec(t))){
+      if(m.index > last) frag.appendChild(document.createTextNode(t.slice(last, m.index)));
+      var sp = document.createElement('span');
+      sp.className = 'bc-chip ' + (m[1] === '흑색' ? 'blk' : 'wht');
+      sp.textContent = m[1];
+      frag.appendChild(sp);
+      last = m.index + m[1].length;
+    }
+    if(last < t.length) frag.appendChild(document.createTextNode(t.slice(last)));
+    tn.parentNode.replaceChild(frag, tn);
+  }
+  function walk(root){
+    if(!root) return;
+    if(root.nodeType === 3){ wrapText(root); return; }
+    if(root.nodeType !== 1 || skipEl(root)) return;
+    var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), list = [], n;
+    while((n = w.nextNode())) if(n.nodeValue.indexOf('흑색') >= 0 || n.nodeValue.indexOf('백색') >= 0) list.push(n);
+    list.forEach(wrapText);
+  }
+  var pending = [], timer = null;
+  function flush(){ timer = null; var l = pending; pending = []; l.forEach(walk); }
+  function init(){
+    walk(document.body);
+    try {
+      new MutationObserver(function(muts){
+        muts.forEach(function(m){
+          if(m.type === 'characterData') pending.push(m.target);
+          else for(var i = 0; i < m.addedNodes.length; i++) pending.push(m.addedNodes[i]);
+        });
+        if(!timer) timer = setTimeout(flush, 30);
+      }).observe(document.body, {childList:true, subtree:true, characterData:true});
+    } catch(e){}
+  }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
 </script>
 </body>
 </html>
