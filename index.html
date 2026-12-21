@@ -675,6 +675,16 @@ button.sb .sb-s{font-size:.8em;opacity:.85}
 .bc-chip.blk{background:#1A1A1A;color:#fff}
 .bc-chip.wht{background:#fff;color:#333;border:1px solid #BDBDBD;box-shadow:inset 0 0 0 1px #F3F3F3}
 @media print{.bc-chip{border:1px solid #999}}
+
+/* 폰: 발주서 변환 표를 화면 폭 안에 — 품명 칸을 넓게, 나머지 칸은 좁게 */
+@media(max-width:600px){
+  #pvGrid{font-size:11px!important}
+  #pvGrid > div:not(.pvrow){font-size:10.5px!important;padding:6px 1px!important;letter-spacing:-.3px}
+  #pvGrid .pvrow{padding-left:3px!important;padding-right:3px!important}
+  #pvGrid .pvrow[style*="monospace"]{font-size:11px!important;letter-spacing:-.5px!important;word-break:break-all}
+  #pvGrid .pvrow[style*="flex-direction:row"]{flex-direction:column!important;gap:1px!important}
+  #pvGrid .pvrow[style*="flex-direction:row"] input{width:40px!important;flex:0 0 auto!important}
+}
 </style>
 </head>
 <body>
@@ -7040,7 +7050,12 @@ function parsePreview(reparse){
     if(__split) __want = Math.max(600, Math.min(__want, __split.clientWidth - 330));
     document.documentElement.style.setProperty('--parseRightW', __want + 'px');
   }
-  var gridCols = '38px 16% 1fr 12% 96px ' + (bcOpen ? '136px' : '24px');   // 마지막(박스)은 '7 ×20개'가 한 줄에 들어가도록 고정폭
+  var gridCols = '38px 16% 1fr 12% 96px ' + (bcOpen ? '136px' : '24px');
+  // 폰: 품명 칸을 넓히고 나머지는 좁게. 바코드 열은 기본으로 접음 (중복이 있거나 직접 펼친 경우만 펼침)
+  if(window.innerWidth <= 600){
+    if(window.__pvBcOpen !== true && !bcDupRows.length) bcOpen = false;
+    gridCols = '20px 62px minmax(0,1fr) 42px 56px ' + (bcOpen ? '108px' : '18px');
+  }   // 마지막(박스)은 '7 ×20개'가 한 줄에 들어가도록 고정폭
 
   // CSS Grid (행 높이 자동 정렬)
   if(bcDupRows.length){
