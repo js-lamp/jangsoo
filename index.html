@@ -674,6 +674,10 @@ button.sb .sb-s{font-size:.8em;opacity:.85}
 .bc-chip{display:inline-block;padding:0 4px;margin:0 1px;border-radius:3px;font-weight:700;line-height:1.35;font-size:.92em;vertical-align:baseline}
 .bc-chip.blk{background:#1A1A1A;color:#fff}
 .bc-chip.wht{background:#fff;color:#333;border:1px solid #BDBDBD;box-shadow:inset 0 0 0 1px #F3F3F3}
+.bc-chip.k27,.bc-chip.k30{background:#FEF08A;color:#854D0E;border:1px solid #FACC15}
+.bc-chip.k40{background:#FDF7DA;color:#8A6D1F;border:1px solid #E9DDA6}
+.bc-chip.k50,.bc-chip.k57{background:#E0F2FE;color:#0369A1;border:1px solid #7DD3FC}
+.bc-chip.k65{background:#DBEAFE;color:#1D4ED8;border:1px solid #93C5FD}
 @media print{.bc-chip{border:1px solid #999}}
 
 /* 폰: 발주서 변환 표를 화면 폭 안에 — 품명 칸을 넓게, 나머지 칸은 좁게 */
@@ -4211,6 +4215,7 @@ var PO_SYNONYMS = [
   ['검정색','검정 흑색'],['검정','검정 흑색'],['검은색','검은색 흑색'],['검은','검은 흑색'],
   ['흰색','흰색 백색'],['하얀색','하얀색 백색'],['하얀','하얀 백색'],
   ['매장','매장램프'],['크립톤','미니크립톤'],['촛대','촛대구'],
+  ['트윈등','일자등'],['트윈 등','일자등'],   // 트윈등 = 일자등 (12/22)
   ['주차등','주차장등'],['주차 등','주차장등'],['주차장 직부등','주차장등'],['주차장직부등','주차장등'],
   ['A19','LED BULB'],['A-19','LED BULB'],['AI9','LED BULB'],['Al9','LED BULB'],
   ['엣지원형','엣지 원형'],['엣지사각','엣지 사각'],
@@ -4955,6 +4960,7 @@ function poApplySynonyms(s){
     else if(pkW === '60' && pkR === '4') r += ' AC';
     else if(pkW === '40' && pkR === '1') r += ' AC';
     else if(pkW === '40' && !pkR) r += ' DC';
+    else if(pkW === '60' && !pkR) r += ' DC';   // 60W도 R 표기가 없으면 DC 우선 (12/22)
   }
   // 다운라이트(센서 다운라이트 포함): 인치 표기가 없으면 6인치가 기본
   //  "다운 15W" 처럼 줄여 쓴 것도 다운라이트로 본다.
@@ -5869,6 +5875,14 @@ function parseOrderItems(text){
   // PAR 집/확: PAR(파) 줄에서 띄어 쓴 "집" → 집중, "확" → 확산
   text = String(text||'').split('\n').map(function(ln){
     ln = ln.replace(/(^|[^A-Za-z])(?:DOWN\s*-?\s*LIGHT|D\s*[\/.]\s*L|DL)(?![A-Za-z])/gi, '$1다운라이트 ');
+    ln = ln.replace(/트윈\s*등/g, '일자등');   // 트윈등 = 일자등 (와트 없으면 일자등 30W 규칙 그대로)
+    // 직부등(기구): 40W·60W·80W 또는 1200 길이만 주차장등(ERP "직부등기구 (1200mm)"). 원형·15W 등은 원형 직부등 그대로
+    if(/직부\s*등/.test(ln) && !/원형/.test(ln) &&
+       (/(?:^|[^\d])(40|60|80)\s*W/i.test(ln) || /(?:^|\s)(40|60|80)(?=\s|$)/.test(ln) || /1200/.test(ln))){
+      ln = ln.replace(/직부\s*등\s*(?:기구)?/, '주차장등 ');
+    } else {
+      ln = ln.replace(/직부\s*등\s*기구/, '직부등');
+    }
     ln = ln.replace(/(^|[^0-9A-Za-z.])(\d{1,3})\s*(주|전)(?![가-힣])/g, function(m, pre, n, c){
       return pre + n + 'W ' + (c === '주' ? '주광' : '전구');
     });
@@ -11736,7 +11750,7 @@ document.addEventListener('click', closeGearMenu);
 <script>
 // ── 본체(테) 색상 표시: 화면에 보이는 "흑색"·"백색"을 색 칩으로 감싼다 (데이터·복사 내용은 그대로) ──
 (function(){
-  var RE = /(흑색|백색)/g, SKIP = {SCRIPT:1, STYLE:1, TEXTAREA:1, INPUT:1, SELECT:1, OPTION:1, NOSCRIPT:1};
+  var HAS = /흑색|백색|(?:2700|3000|4000|5000|5700|6500)K/, RE = /(흑색|백색|(?:2700|3000|4000|5000|5700|6500)K)/g, SKIP = {SCRIPT:1, STYLE:1, TEXTAREA:1, INPUT:1, SELECT:1, OPTION:1, NOSCRIPT:1};
   function skipEl(el){
     for(var e = el; e && e !== document.body; e = e.parentNode){
       if(e.nodeType !== 1) continue;
@@ -11745,13 +11759,13 @@ document.addEventListener('click', closeGearMenu);
     return false;
   }
   function wrapText(tn){
-    var t = tn.nodeValue; if(!t || t.indexOf('흑색') < 0 && t.indexOf('백색') < 0) return;
+    var t = tn.nodeValue; if(!t || !HAS.test(t)) return;
     if(!tn.parentNode || skipEl(tn.parentNode)) return;
     var frag = document.createDocumentFragment(), last = 0, m; RE.lastIndex = 0;
     while((m = RE.exec(t))){
       if(m.index > last) frag.appendChild(document.createTextNode(t.slice(last, m.index)));
       var sp = document.createElement('span');
-      sp.className = 'bc-chip ' + (m[1] === '흑색' ? 'blk' : 'wht');
+      sp.className = 'bc-chip ' + (m[1] === '흑색' ? 'blk' : m[1] === '백색' ? 'wht' : 'k' + m[1].slice(0,2));
       sp.textContent = m[1];
       frag.appendChild(sp);
       last = m.index + m[1].length;
@@ -11764,7 +11778,7 @@ document.addEventListener('click', closeGearMenu);
     if(root.nodeType === 3){ wrapText(root); return; }
     if(root.nodeType !== 1 || skipEl(root)) return;
     var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), list = [], n;
-    while((n = w.nextNode())) if(n.nodeValue.indexOf('흑색') >= 0 || n.nodeValue.indexOf('백색') >= 0) list.push(n);
+    while((n = w.nextNode())) if(HAS.test(n.nodeValue)) list.push(n);
     list.forEach(wrapText);
   }
   var pending = [], timer = null;
