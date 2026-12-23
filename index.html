@@ -1327,6 +1327,7 @@ button.sb .sb-s{font-size:.8em;opacity:.85}
       <button class="inv-cancel-btn" onclick="closeInvMod()">닫기</button>
       <button class="inv-dl-btn" id="invPrintBtn" onclick="invPrintA4()" style="display:none;background:#B45309">🖨 A4 인쇄</button>
       <button class="inv-dl-btn" id="invCopyBtn" onclick="invCopyImage()" style="display:none;background:#475569">📋 이미지</button>
+      <button class="inv-dl-btn" id="invShareBtn" onclick="invShareImage()" style="display:none;background:#8A6D1A">💬 카톡 보내기</button>
       <button class="inv-dl-btn" id="invDlBtn" onclick="invDownload()" style="display:none">📥 저장</button>
       <button class="inv-dl-btn" id="invXlsBtn" onclick="invDownloadExcel()" style="display:none;background:#16A34A">📊 엑셀</button>
     </div>
@@ -3548,7 +3549,7 @@ function ppCheck(){
     if(!ok){ err.textContent = msg; ppInput=''; ppUpdateDots(); return; }
     ppUnlocked = true;
     err.textContent = '';
-    if(typeof pvTouchPrice === 'function'){ invUnlocked = true; pvTouchPrice(); }  // 3분 유휴·화면 이탈 시 자동 잠금
+    invUnlocked = true;
     showPriceData();
   });
 }
@@ -6886,8 +6887,6 @@ function pvChangeDealer(){
 }
 // 단가 표시 잠금 관리 — 비번을 친 본인만, 그 자리에서만 보이게 한다.
 // 잠금이 풀린 상태는 어디에도 저장하지 않는다(새로고침·재방문하면 항상 잠김).
-var PRICE_IDLE_MS = 3 * 60 * 1000;  // 3분간 아무 조작 없으면 자동 잠금
-var pvIdleTimer = null;
 var pvGoingToInv = false;           // 미리보기 → 명세서로 넘어가는 중(이때는 잠그지 않음)
 function pvLockPrice(){
   if(!invUnlocked && !ppUnlocked) return;
@@ -6895,7 +6894,7 @@ function pvLockPrice(){
   priceForget();   // 받아 둔 단가를 메모리에서 지운다
   var pmod = document.getElementById('pmod');
   if(pmod && pmod.classList.contains('open')) closePriceMod();
-  clearTimeout(pvIdleTimer); pvIdleTimer = null;
+  if(typeof invShotClear === 'function') invShotClear();   // 단가가 들어간 이미지도 함께 지운다
   // 열려 있는 화면에서 단가를 즉시 지운다
   var pm = document.getElementById('parseMod');
   if(pm && pm.classList.contains('open')){ pvRenderDealerBar(); parsePreview(false); }
@@ -6907,22 +6906,8 @@ function pvLockPrice(){
     if(typeof invRender === 'function') invRender(document.getElementById('invCompany').value.trim());
   }
 }
-function pvTouchPrice(){
-  if(!invUnlocked) return;
-  clearTimeout(pvIdleTimer);
-  pvIdleTimer = setTimeout(pvLockPrice, PRICE_IDLE_MS);
-}
-// 화면을 벗어나면(앱 전환·화면 잠금·탭 이동) 바로 잠근다 — 폰을 건네줘도 단가가 보이지 않게
-document.addEventListener('visibilitychange', function(){ if(document.hidden) pvLockPrice(); });
-window.addEventListener('blur', function(){ pvLockPrice(); });
-// 작업 중이면 유휴 타이머를 미룬다 (조작하는 동안에는 안 잠김)
-['parseMod','invMod'].forEach(function(id){
-  var el = document.getElementById(id);
-  if(!el) return;
-  el.addEventListener('click', pvTouchPrice);
-  el.addEventListener('keydown', pvTouchPrice);
-  el.addEventListener('scroll', pvTouchPrice, true);
-});
+// 다른 창·탭·카톡에 다녀와도 단가 표시는 그대로 둔다 (12/23 — 단가는 관리자 본인만 사용)
+//  잠기는 때: 명세서 창이나 발주서 변환 창을 닫을 때, 새로고침하거나 앱을 닫을 때
 var parsePreviewTimer = null;
 var parsedItems = [];  // 현재 파싱된 품목 (선택 반영 상태 유지)
 function parsePreviewDebounced(){
@@ -10689,6 +10674,7 @@ function openInvMod() {
 }
 function closeInvMod() {
   document.getElementById('invMod').classList.remove('open');
+  invShotClear();
   poDetectedDealer='';
   pvLockPrice();   // 명세서를 닫으면 단가는 다시 잠김
   // X버튼으로 닫을 때: pushState로 추가한 히스토리 항목을 되돌림
@@ -10704,6 +10690,7 @@ window.addEventListener('popstate', function(e){
   var im = document.getElementById('invMod');
   if(im && im.classList.contains('open')){
     im.classList.remove('open');
+    invShotClear();
     poDetectedDealer='';
     pvLockPrice();
   }
@@ -10751,7 +10738,6 @@ function invPinCheck() {
 }
 function invPinAfterUnlock(){
   invUnlocked = true;
-  if(typeof pvTouchPrice === 'function') pvTouchPrice();  // 3분 유휴 자동 잠금 시작
   document.getElementById('invPinWrap').style.display = 'none';
   document.getElementById('invGradeInfo').innerHTML = '<span style="color:#16A34A;font-size:11px;font-weight:700">✅ 단가 표시 모드 (관리자)</span> · 상호명 입력 시 등급별 단가 자동 적용';
   // 단가 포함하여 다시 렌더링
@@ -11002,6 +10988,8 @@ function invRender(company) {
   var preview = document.getElementById('invPreview');
   preview.innerHTML = html;
   preview.style.display = 'block';
+  invShotSoon();   // 이미지를 미리 만들어 둔다
+  var sb = document.getElementById('invShareBtn'); if(sb) sb.style.display = invCanShare() ? '' : 'none';
   var pb=document.getElementById('invPrintBtn'); if(pb) pb.style.display = '';
   document.getElementById('invDlBtn').style.display = '';
   document.getElementById('invCopyBtn').style.display = '';
@@ -11189,50 +11177,136 @@ function invPrintA4(){
   }
 }
 
-function invCopyImage(){
-  var preview = document.getElementById('invPreview');
-  if(!preview || preview.style.display==='none'){ showToast('명세서가 없습니다'); return; }
-  // html2canvas 동적 로드 후 이미지 복사
-  if (typeof html2canvas === 'undefined') {
-    var script = document.createElement('script');
-    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
-    script.onload = function() { invCaptureToClipboard(preview); };
-    script.onerror = function(){ showToast('이미지 라이브러리 로드 실패'); };
-    document.head.appendChild(script);
-  } else {
-    invCaptureToClipboard(preview);
+// ── 명세서 이미지: 화면에 뜨면 미리 만들어 두고, 누르는 즉시 복사 ──
+//  (누른 뒤에 만들면 그 사이 카톡으로 넘어갔을 때 브라우저가 복사를 막는다)
+var invShot = {key:'', blob:null, p:null}, invShotTimer = null, invCopyPending = false, invH2C = null;
+function invLoadH2C(){
+  if(typeof html2canvas !== 'undefined') return Promise.resolve();
+  if(invH2C) return invH2C;
+  function load(src){
+    return new Promise(function(ok, no){
+      var sc = document.createElement('script');
+      sc.src = src; sc.onload = ok;
+      sc.onerror = function(){ no(new Error('이미지 기능을 불러오지 못했습니다 — 인터넷을 확인하세요')); };
+      document.head.appendChild(sc);
+    });
   }
+  invH2C = load('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js')
+    .catch(function(){ return load('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js'); });
+  invH2C.catch(function(){ invH2C = null; });
+  return invH2C;
 }
-function invCaptureToClipboard(el){
-  showToast('이미지 생성 중...');
-  html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false })
-  .then(function(canvas){
-    canvas.toBlob(function(blob){
-      if(!blob){ showToast('이미지 생성 실패'); return; }
-      // 클립보드 이미지 복사 (ClipboardItem 지원 브라우저)
-      if(navigator.clipboard && window.ClipboardItem){
-        var item = new ClipboardItem({ 'image/png': blob });
-        navigator.clipboard.write([item]).then(function(){
-          showToast('✓ 명세서 이미지 복사됨');
-        }).catch(function(e){
-          showToast('복사 미지원 - 이미지 저장으로 대체');
-          invDownloadBlob(blob);
-        });
-      } else {
-        showToast('복사 미지원 - 이미지 저장으로 대체');
-        invDownloadBlob(blob);
-      }
-    }, 'image/png');
-  }).catch(function(e){ showToast('이미지 복사 실패: ' + e.message); });
+function invShotKey(){
+  var el = document.getElementById('invPreview');
+  if(!el || el.style.display === 'none' || !el.innerHTML) return '';
+  return el.offsetWidth + '|' + el.innerHTML;
 }
-function invDownloadBlob(blob){
+function invShotClear(){ clearTimeout(invShotTimer); invShot = {key:'', blob:null, p:null}; invCopyPending = false; }
+function invShotReady(){ return !!invShot.blob && invShot.key === invShotKey(); }
+// 지금 화면의 명세서 이미지(blob)를 돌려준다. 같은 내용이면 만들어 둔 것을 쓴다.
+function invShotMake(){
+  var key = invShotKey();
+  if(!key) return Promise.reject(new Error('명세서가 없습니다'));
+  if(invShot.key === key && invShot.p) return invShot.p;
+  var shot = {key:key, blob:null, p:null};
+  shot.p = invLoadH2C().then(function(){
+    return html2canvas(document.getElementById('invPreview'), {scale:2, backgroundColor:'#ffffff', useCORS:true, logging:false});
+  }).then(function(cv){
+    return new Promise(function(ok, no){ cv.toBlob(function(b){ if(b) ok(b); else no(new Error('이미지 생성 실패')); }, 'image/png'); });
+  }).then(function(b){ shot.blob = b; return b; });
+  shot.p.catch(function(){ if(invShot === shot) invShot = {key:'', blob:null, p:null}; });
+  invShot = shot;
+  return shot.p;
+}
+function invShotSoon(){
+  clearTimeout(invShotTimer);
+  invShotTimer = setTimeout(function(){
+    if(document.getElementById('invMod').classList.contains('open') && invShotKey()) invShotMake().catch(function(){});
+  }, 350);
+}
+function invClipWrite(src){   // src: blob 또는 blob을 줄 Promise
+  try { return navigator.clipboard.write([new ClipboardItem({'image/png': src})]); }
+  catch(e){ return Promise.reject(e); }
+}
+function invCopyImage(){
+  if(!invShotKey()){ showToast('명세서가 없습니다'); return; }
+  var can = !!(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem);
+  var ready = invShotReady(), made = ready ? invShot.p : invShotMake();
+  if(!ready) showToast('이미지 만드는 중… "복사됨"이 뜬 뒤에 카톡으로 가세요');
+  invCopyPending = false;
+  (can ? invClipWrite(ready ? invShot.blob : made) : Promise.reject(new Error('미지원'))).then(function(){
+    showToast('✓ 명세서 이미지 복사됨 — 카톡에 붙여넣기 하세요');
+  }).catch(function(){
+    made.then(function(blob){
+      if(can && !document.hasFocus()){ invCopyPending = true; return; }   // 다른 창으로 넘어감 → 돌아오면 다시 복사
+      if(!can){ invShotPanel(blob); return; }
+      return invClipWrite(blob).then(function(){ showToast('✓ 명세서 이미지 복사됨 — 카톡에 붙여넣기 하세요'); })
+        .catch(function(){ invShotPanel(blob); });
+    }).catch(function(e){ showToast('이미지 복사 실패: ' + e.message); });
+  });
+}
+window.addEventListener('focus', function(){
+  if(!invCopyPending) return;
+  invCopyPending = false;
+  if(!invShotReady()) return;
+  var blob = invShot.blob;
+  setTimeout(function(){
+    invClipWrite(blob).then(function(){ showToast('✓ 이제 복사됐습니다 — 카톡에 붙여넣기 하세요'); })
+      .catch(function(){ invShotPanel(blob); });
+  }, 150);
+});
+function invShotFile(blob){ return new File([blob], invShotName(), {type:'image/png'}); }
+function invShotName(){
   var company = document.getElementById('invCompany').value.trim() || '명세서';
   var today = new Date().toLocaleDateString('ko-KR').replace(/\./g,'').replace(/ /g,'');
-  var a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = '거래명세서_' + company + '_' + today + '.png';
+  return '거래명세서_' + company + '_' + today + '.png';
+}
+// 폰: 공유 창에서 카톡을 바로 고른다 (붙여넣기가 안 되는 폰 카톡용)
+function invCanShare(){
+  try {
+    return !!(navigator.share && navigator.canShare && window.matchMedia('(pointer:coarse)').matches
+      && navigator.canShare({files:[new File([new Blob(['x'])], 'a.png', {type:'image/png'})]}));
+  } catch(e){ return false; }
+}
+function invShareImage(){
+  if(!invShotKey()){ showToast('명세서가 없습니다'); return; }
+  if(!invShotReady()) showToast('이미지 만드는 중…');
+  invShotMake().then(function(blob){
+    return navigator.share({files:[invShotFile(blob)]}).catch(function(e){
+      if(e && e.name === 'AbortError') return;   // 직접 취소함
+      invShotPanel(blob);
+    });
+  }).catch(function(e){ showToast('이미지 보내기 실패: ' + e.message); });
+}
+// 자동 복사가 끝내 막혔을 때: 이미지를 띄워 직접 복사·저장하게 한다
+function invShotPanel(blob){
+  var old = document.getElementById('invShotPanel'); if(old) old.remove();
+  var url = URL.createObjectURL(blob), d = document.createElement('div');
+  d.id = 'invShotPanel';
+  d.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:14px;font-family:Noto Sans KR,sans-serif';
+  var bs = 'flex:1;padding:11px 6px;border:none;border-radius:8px;font-size:13px;font-weight:700;color:#fff;cursor:pointer;font-family:inherit;';
+  d.innerHTML = '<div style="background:#fff;border-radius:12px;max-width:560px;width:100%;max-height:92vh;display:flex;flex-direction:column;overflow:hidden">'
+    + '<div style="padding:12px 14px;font-size:13px;font-weight:700">자동 복사가 막혔습니다 — 아래 이미지를 길게 누르거나(폰) 오른쪽 클릭(PC)해서 복사하세요</div>'
+    + '<div style="flex:1;overflow:auto;padding:0 14px"><img alt="거래명세서" style="width:100%;border:1px solid #ddd"></div>'
+    + '<div style="display:flex;gap:6px;padding:12px 14px"><button data-a="copy" style="'+bs+'background:#475569">📋 다시 복사</button>'
+    + (invCanShare() ? '<button data-a="share" style="'+bs+'background:#B45309">💬 카톡 보내기</button>' : '')
+    + '<button data-a="save" style="'+bs+'background:#2855A0">📥 저장</button><button data-a="close" style="'+bs+'background:#888">닫기</button></div></div>';
+  d.querySelector('img').src = url;
+  function close(){ d.remove(); URL.revokeObjectURL(url); }
+  d.addEventListener('click', function(e){
+    var a = e.target === d ? 'close' : (e.target.getAttribute && e.target.getAttribute('data-a'));
+    if(a === 'close') close();
+    else if(a === 'save') invDownloadBlob(blob);
+    else if(a === 'share') navigator.share({files:[invShotFile(blob)]}).then(close, function(){});
+    else if(a === 'copy') invClipWrite(blob).then(function(){ close(); showToast('✓ 명세서 이미지 복사됨'); }, function(){ showToast('복사가 막혀 있습니다 — 이미지를 직접 복사하거나 저장하세요'); });
+  });
+  document.body.appendChild(d);
+}
+function invDownloadBlob(blob){
+  var url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = invShotName();
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
-  URL.revokeObjectURL(a.href);
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
 }
 
 // ── 미등록·미매칭 항목 메일로 보내기 ──
@@ -11593,47 +11667,10 @@ function invBuildExcel() {
 }
 
 function invDownload() {
-  var preview = document.getElementById('invPreview');
-  if (!preview || preview.style.display === 'none') return;
-
-  // html2canvas 동적 로드 후 캡처
-  if (typeof html2canvas === 'undefined') {
-    var script = document.createElement('script');
-    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
-    script.onload = function() { invCapture(preview); };
-    document.head.appendChild(script);
-  } else {
-    invCapture(preview);
-  }
-}
-
-function invCapture(el) {
-  showToast('이미지 생성 중...');
-  html2canvas(el, {
-    scale: 2,
-    backgroundColor: '#ffffff',
-    useCORS: true,
-    logging: false
-  }).then(function(canvas) {
-    var company = document.getElementById('invCompany').value.trim() || '명세서';
-    var today = new Date().toLocaleDateString('ko-KR').replace(/\./g,'').replace(/ /g,'');
-    var fname = '거래명세서_' + company + '_' + today + '.png';
-    // Blob 방식 (안드로이드 크롬 호환)
-    canvas.toBlob(function(blob){
-      if(!blob){ showToast('이미지 생성 실패'); return; }
-      var url = URL.createObjectURL(blob);
-      // 다운로드 (한 장)
-      var a = document.createElement('a');
-      a.href = url; a.download = fname;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
-      showToast('✓ 명세서 이미지 저장됨');
-    }, 'image/png');
-  }).catch(function(e) {
-    showToast('이미지 저장 실패: ' + e.message);
-  });
+  if(!invShotKey()) return;
+  if(!invShotReady()) showToast('이미지 생성 중...');
+  invShotMake().then(function(blob){ invDownloadBlob(blob); showToast('✓ 명세서 이미지 저장됨'); })
+    .catch(function(e){ showToast('이미지 저장 실패: ' + e.message); });
 }
 
 </script>
