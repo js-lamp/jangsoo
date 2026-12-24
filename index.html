@@ -5655,22 +5655,27 @@ function poMergeBlocks(text){
   // 원본 줄 번호를 함께 보관한다 (화면 줄 ↔ 원본 줄이 어긋나면 엉뚱한 줄을 고치게 됨)
   var srcAll = text.split('\n');
   var rawLines = [], srcIdx = [];
+  // "각/씩" 으로 여러 가지를 한 줄에 적은 경우 → 가지별로 줄을 나눈다
+  function poSplitEach(t, re){
+    var hits = t.match(re) || [];
+    if(hits.length < 2 || !/각|씩/.test(t)) return null;
+    var base = t.replace(re, ' ').replace(/\s*각\s*/g, ' ').replace(/씩/g, '').replace(/\s*[,·\/]\s*/g, ' ').replace(/\s+/g, ' ').trim();
+    var qm = base.match(/(\d+\s*(?:박스|박|개|[bB][oO][xX]|[eE][aA])?)\s*$/);
+    return hits.map(function(c){
+      return qm ? base.slice(0, qm.index).trim() + ' ' + c.trim() + ' ' + qm[1] : base + ' ' + c.trim();
+    });
+  }
   srcAll.forEach(function(l, i){
     var t = l.trim(); if(!t) return;
-    // 색온도 여러 개 + "각/씩" → 색온도별로 줄을 나눈다
-    //  "벌브 15 주광, 전구 각 1박스" → "벌브 15 주광 1박스" + "벌브 15 전구 1박스"
-    var ctRe = /(주광|주백|전구|색변환)\s*색?|\b(2700|3000|4000|5000|5700|6500)\s*K\b/gi;
-    var cts = t.match(ctRe) || [];
-    if(cts.length >= 2 && /각|씩/.test(t) && !/전구\s*(벌브|램프)|볼\s*전구|LED\s*전구/i.test(t)){
-      var base = t.replace(ctRe, ' ').replace(/\s*각\s*/g, ' ').replace(/씩/g, '').replace(/\s*[,·\/]\s*/g, ' ').replace(/\s+/g, ' ').trim();
-      var qm = base.match(/(\d+\s*(?:박스|박|개|[bB][oO][xX]|[eE][aA])?)\s*$/);
-      cts.forEach(function(c){
-        var ln = qm ? base.slice(0, qm.index).trim() + ' ' + c.trim() + ' ' + qm[1] : base + ' ' + c.trim();
-        rawLines.push(ln); srcIdx.push(i);
-      });
-      return;
-    }
-    rawLines.push(t); srcIdx.push(i);
+    // ① 몸체 색상 여러 개: "투광등 50W 블랙 화이트 각 1박스" → 블랙 1박스 + 화이트 1박스
+    var bodyRe = /(블랙|흑색|검정색?|화이트|백색|흰색)/g;
+    var parts = poSplitEach(t, bodyRe) || [t];
+    parts.forEach(function(p){
+      // ② 색온도 여러 개: "벌브 15 주광, 전구 각 1박스" → "벌브 15 주광 1박스" + "벌브 15 전구 1박스"
+      var ctRe = /(주광|주백|전구|색변환)\s*색?|\b(2700|3000|4000|5000|5700|6500)\s*K\b/gi;
+      var sub = /전구\s*(벌브|램프)|볼\s*전구|LED\s*전구/i.test(p) ? null : poSplitEach(p, ctRe);
+      (sub || [p]).forEach(function(ln){ rawLines.push(ln); srcIdx.push(i); });
+    });
   });
   var blocks=[], blockSrc=[], cur='', curSrc=-1, groupHeader='', skipNext=false;
   var lastHead = '';   // 직전 품목 줄의 품명 부분 (규격만 적은 다음 줄에 물려준다)
